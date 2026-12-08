@@ -1,0 +1,194 @@
+-- Hans Lash & Nails — Supabase PostgreSQL Schema, RLS, Storage & Seed Script
+-- Run this script in your Supabase Project -> SQL Editor
+
+create extension if not exists "pgcrypto";
+
+-- 1. Treatments Table
+create table if not exists public.treatments (
+  id uuid primary key default gen_random_uuid(),
+  category text not null check (category in ('Eyelash', 'Nails')),
+  name text not null,
+  price integer not null default 150000,
+  duration_label text not null default '± 1,5 jam',
+  duration_minutes integer not null default 90,
+  retention text not null default '± 3 - 4 minggu',
+  description text,
+  image_url text,
+  is_active boolean not null default true,
+  created_at timestamptz not null default now()
+);
+
+-- 2. Salon Settings & Promo Table (Singleton row id = 1)
+create table if not exists public.salon_settings (
+  id integer primary key default 1,
+  salon_name text not null default 'Hans Lash & Nails',
+  salon_tagline text not null default 'A cozy beauty salon dedicated to bringing out your natural beauty',
+  promo_text text not null default 'Get 10% OFF for your first booking!',
+  is_promo_active boolean not null default true,
+  admin_full_name text not null default 'Admin Hans Lash & Nails',
+  admin_email text not null default 'admin@hanslashnails.com',
+  admin_whatsapp text not null default '081234567890',
+  auto_confirm_walk_in boolean not null default true,
+  updated_at timestamptz not null default now()
+);
+
+-- 3. Bookings Table
+create table if not exists public.bookings (
+  id uuid primary key default gen_random_uuid(),
+  booking_code text unique not null,
+  customer_name text not null,
+  customer_phone text not null default '081234567890',
+  category text not null check (category in ('Eyelash', 'Nails')),
+  treatment_id uuid references public.treatments(id) on delete set null,
+  treatment_name text not null,
+  base_price integer not null default 150000,
+  final_price integer,
+  custom_price_label text,
+  booking_date date not null,
+  start_time text not null,
+  duration_minutes integer not null default 90,
+  duration_label text not null default '1,5 jam',
+  status text not null default 'Menunggu' check (status in ('Menunggu', 'Dikonfirmasi', 'Selesai', 'Dibatalkan')),
+  design_image_url text,
+  notes text,
+  booking_source text not null default 'online' check (booking_source in ('online', 'walk-in')),
+  created_at timestamptz not null default now()
+);
+
+create index if not exists idx_bookings_date_status on public.bookings (booking_date, status);
+create index if not exists idx_bookings_created_at on public.bookings (created_at desc);
+
+-- 4. Staff Table
+create table if not exists public.staff (
+  id uuid primary key default gen_random_uuid(),
+  name text not null,
+  phone text not null,
+  specialty text not null default 'Eyelash & Nails Specialist',
+  is_active boolean not null default true,
+  created_at timestamptz not null default now()
+);
+
+-- 5. Staff Schedules Table
+create table if not exists public.staff_schedules (
+  id uuid primary key default gen_random_uuid(),
+  staff_id uuid not null references public.staff(id) on delete cascade,
+  staff_name text not null,
+  schedule_type text not null default 'Jadwal Kerja' check (schedule_type in ('Jadwal Kerja', 'Hari Libur')),
+  schedule_date date not null,
+  start_time text not null,
+  end_time text not null,
+  is_active boolean not null default true,
+  note text,
+  created_at timestamptz not null default now()
+);
+
+-- 6. Notifications Table
+create table if not exists public.notifications (
+  id uuid primary key default gen_random_uuid(),
+  title text not null,
+  message text not null,
+  booking_code text,
+  is_read boolean not null default false,
+  created_at timestamptz not null default now()
+);
+
+-- 7. Enable Realtime on operational tables
+do $$
+declare
+  v_table_name text;
+begin
+  foreach v_table_name in array array[
+    'treatments',
+    'salon_settings',
+    'bookings',
+    'staff',
+    'staff_schedules',
+    'notifications'
+  ]
+  loop
+    if not exists (
+      select 1
+      from pg_publication_tables
+      where pubname = 'supabase_realtime'
+        and schemaname = 'public'
+        and tablename = v_table_name
+    ) then
+      execute format('alter publication supabase_realtime add table public.%I', v_table_name);
+    end if;
+  end loop;
+end
+$$;
+
+-- 8. Row Level Security (RLS)
+alter table public.treatments enable row level security;
+alter table public.salon_settings enable row level security;
+alter table public.bookings enable row level security;
+alter table public.staff enable row level security;
+alter table public.staff_schedules enable row level security;
+alter table public.notifications enable row level security;
+
+-- Public read access for active treatments & salon settings
+create policy "Public read treatments" on public.treatments for select using (true);
+create policy "Public read settings" on public.salon_settings for select using (true);
+
+-- Public customer booking flow: read booked slots & create bookings + notifications
+create policy "Public read bookings" on public.bookings for select using (true);
+create policy "Public insert bookings" on public.bookings for insert with check (true);
+create policy "Public insert notifications" on public.notifications for insert with check (true);
+
+-- Authenticated Admin full CRUD access
+create policy "Admin manage treatments" on public.treatments for all to authenticated using (true) with check (true);
+create policy "Admin manage settings" on public.salon_settings for all to authenticated using (true) with check (true);
+create policy "Admin update bookings" on public.bookings for update to authenticated using (true) with check (true);
+create policy "Admin delete bookings" on public.bookings for delete to authenticated using (true) with check (true);
+create policy "Admin manage staff" on public.staff for all to authenticated using (true) with check (true);
+create policy "Admin manage schedules" on public.staff_schedules for all to authenticated using (true) with check (true);
+create policy "Admin manage notifications" on public.notifications for all to authenticated using (true) with check (true);
+
+-- 9. Storage Bucket: booking-designs
+insert into storage.buckets (id, name, public)
+values ('booking-designs', 'booking-designs', true)
+on conflict (id) do nothing;
+
+create policy "Public read booking designs"
+  on storage.objects for select
+  using (bucket_id = 'booking-designs');
+
+create policy "Public upload booking designs"
+  on storage.objects for insert
+  with check (bucket_id = 'booking-designs');
+
+-- 10. Initial Seed Data
+insert into public.salon_settings (id, salon_name, salon_tagline, promo_text, is_promo_active, admin_full_name, admin_email, admin_whatsapp, auto_confirm_walk_in)
+values (1, 'Hans Lash & Nails', 'A cozy beauty salon dedicated to bringing out your natural beauty', 'Get 10% OFF for your first booking!', true, 'Admin Hans Lash & Nails', 'admin@hanslashnails.com', '081234567890', true)
+on conflict (id) do nothing;
+
+insert into public.treatments (category, name, price, duration_label, duration_minutes, retention, description, image_url, is_active)
+select * from (values
+  ('Eyelash', 'Classic Eyelash', 150000, '± 1,5 jam', 90, '± 3 - 4 minggu', 'Satu helai ekstensi per bulu mata asli untuk tampilan natural elegan.', '/images/eyelash-open.png', true),
+  ('Eyelash', 'Volume Eyelash', 200000, '± 1,5 jam', 90, '± 3 - 4 minggu', 'Teknik fan lembut yang memberikan efek penuh, fluffy, dan glamor.', '/images/eyelash-open.png', true),
+  ('Eyelash', 'Hybrid Eyelash', 180000, '± 1,5 jam', 90, '± 3 - 4 minggu', 'Perpaduan Classic dan Volume untuk dimensi wispy yang memikat.', '/images/eyelash-open.png', true),
+  ('Nails', 'Nails Polish', 70000, '± 2 jam', 120, '± 3 - 4 minggu', 'Perawatan kuku rapi dengan warna kuteks pilihan yang bersih dan berkilau.', '/images/nails-art.png', true),
+  ('Nails', 'Nails Gel', 120000, '± 2 jam', 120, '± 3 - 4 minggu', 'Pewarnaan gel tahan lama dengan kilau kaca lembut anti mudah terkelupas.', '/images/nails-art.png', true),
+  ('Nails', 'Nails Art', 150000, '± 2 jam', 120, '± 3 - 4 minggu', 'Desain custom nail art estetis dengan detail mutiara, pita, atau ombre.', '/images/nails-art.png', true),
+  ('Nails', 'Gel Extension', 200000, '± 2 jam', 120, '± 3 - 4 minggu', 'Ekstensi kuku gel ringan dengan bentuk almond, oval, atau ballerina.', '/images/nails-art.png', true)
+) as v(category, name, price, duration_label, duration_minutes, retention, description, image_url, is_active)
+where not exists (select 1 from public.treatments);
+
+insert into public.staff (name, phone, specialty, is_active)
+select * from (values
+  ('Gita', '087654895544', 'Eyelash Specialist', true),
+  ('Ayu', '081234567854', 'Senior Nail Artist', true),
+  ('Rara', '081234567865', 'Nail Art & Extension', true),
+  ('Sena', '081234563487', 'Lash & Brow Stylist', true)
+) as v(name, phone, specialty, is_active)
+where not exists (select 1 from public.staff);
+
+insert into public.bookings (booking_code, customer_name, customer_phone, category, treatment_name, base_price, final_price, custom_price_label, booking_date, start_time, duration_minutes, duration_label, status, notes, booking_source)
+select * from (values
+  ('RVS-056', 'Putu Sari', '081234567890', 'Eyelash', 'Classic Eyelash', 150000, null, 'Menyesuaikan request design', current_date, '09.30', 90, '1,5 jam', 'Menunggu', 'Request natural cat-eye wispy curl.', 'online'),
+  ('RVS-055', 'Ayu Lestari', '081298765432', 'Nails', 'Nails Art, Nails Gel', 270000, 270000, null, current_date, '10.00', 120, '2 jam', 'Dikonfirmasi', 'Soft blush pink ombre dengan aksen pita kecil.', 'online'),
+  ('RVS-054', 'Dewa Intan', '081345678901', 'Eyelash', 'Volume Eyelash', 200000, 200000, null, current_date, '14.00', 90, '1,5 jam', 'Dikonfirmasi', '', 'online'),
+  ('RVS-053', 'Rania', '081567890123', 'Eyelash', 'Classic Eyelash', 150000, 150000, null, current_date, '21.30', 90, '1,5 jam', 'Dikonfirmasi', '', 'walk-in')
+) as v(booking_code, customer_name, customer_phone, category, treatment_name, base_price, final_price, custom_price_label, booking_date, start_time, duration_minutes, duration_label, status, notes, booking_source)
+where not exists (select 1 from public.bookings);

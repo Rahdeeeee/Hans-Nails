@@ -1,0 +1,833 @@
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { supabase, isSupabaseConfigured } from '../lib/supabase';
+import {
+  ASSET_IMAGES,
+  INITIAL_ADMIN_PROFILE,
+  INITIAL_TODAY_ASSIGNMENTS,
+} from '../data/initialData';
+
+const SalonContext = createContext(null);
+
+function mapTreatmentFromDb(row) {
+  return {
+    id: row.id,
+    category: row.category,
+    name: row.name,
+    price: Number(row.price) || 0,
+    durationLabel: row.duration_label || '± 1,5 jam',
+    durationMinutes: Number(row.duration_minutes) || 90,
+    retention: row.retention || '± 3 - 4 minggu',
+    description: row.description || '',
+    image:
+      row.image_url ||
+      (row.category === 'Nails' ? ASSET_IMAGES.nailsCard : ASSET_IMAGES.eyelashCard),
+    active: row.is_active !== false,
+  };
+}
+
+function mapBookingFromDb(row) {
+  return {
+    id: row.id,
+    bookingCode: row.booking_code,
+    customerName: row.customer_name,
+    phone: row.customer_phone || '081234567890',
+    category: row.category,
+    treatmentId: row.treatment_id || null,
+    treatmentName: row.treatment_name,
+    basePrice: Number(row.base_price) || 150000,
+    finalPrice: row.final_price !== null && row.final_price !== undefined ? Number(row.final_price) : null,
+    customPriceLabel: row.custom_price_label || null,
+    date: row.booking_date,
+    startTime: row.start_time,
+    durationMinutes: Number(row.duration_minutes) || 90,
+    durationLabel: row.duration_label || '1,5 jam',
+    status: row.status,
+    designImage: row.design_image_url || null,
+    notes: row.notes || '',
+    source: row.booking_source || 'online',
+    createdAt: row.created_at,
+  };
+}
+
+function mapStaffFromDb(row) {
+  return {
+    id: row.id,
+    name: row.name,
+    phone: row.phone,
+    specialty: row.specialty || 'Eyelash & Nails Specialist',
+    active: row.is_active !== false,
+  };
+}
+
+function mapScheduleFromDb(row) {
+  return {
+    id: row.id,
+    staffId: row.staff_id,
+    staffName: row.staff_name,
+    type: row.schedule_type,
+    date: row.schedule_date,
+    startTime: row.start_time,
+    endTime: row.end_time,
+    active: row.is_active !== false,
+    note: row.note || '',
+  };
+}
+
+function mapSettingsFromDb(row) {
+  if (!row) return { ...INITIAL_ADMIN_PROFILE, isPromoActive: true };
+  return {
+    fullName: row.admin_full_name || INITIAL_ADMIN_PROFILE.fullName,
+    email: row.admin_email || INITIAL_ADMIN_PROFILE.email,
+    whatsapp: row.admin_whatsapp || INITIAL_ADMIN_PROFILE.whatsapp,
+    salonName: row.salon_name || INITIAL_ADMIN_PROFILE.salonName,
+    salonTagline: row.salon_tagline || INITIAL_ADMIN_PROFILE.salonTagline,
+    promoText: row.promo_text || INITIAL_ADMIN_PROFILE.promoText,
+    isPromoActive: row.is_promo_active !== false,
+    autoConfirmWalkIn: row.auto_confirm_walk_in !== false,
+  };
+}
+
+function mapNotificationFromDb(row) {
+  return {
+    id: row.id,
+    title: row.title,
+    message: row.message,
+    bookingCode: row.booking_code || null,
+    read: Boolean(row.is_read),
+    timeLabel: row.created_at
+      ? new Date(row.created_at).toLocaleTimeString('id-ID', {
+          hour: '2-digit',
+          minute: '2-digit',
+        })
+      : 'Baru saja',
+  };
+}
+
+export function SalonProvider({ children }) {
+  const [treatments, setTreatments] = useState([]);
+  const [reservations, setReservations] = useState([]);
+  const [staff, setStaff] = useState([]);
+  const [schedules, setSchedules] = useState([]);
+  const [notifications, setNotifications] = useState([]);
+  const [adminProfile, setAdminProfile] = useState({
+    ...INITIAL_ADMIN_PROFILE,
+    isPromoActive: true,
+  });
+  const [todayAssignments] = useState(INITIAL_TODAY_ASSIGNMENTS);
+
+  const [session, setSession] = useState(null);
+  const [authLoading, setAuthLoading] = useState(isSupabaseConfigured);
+  const [loadingData, setLoadingData] = useState(isSupabaseConfigured);
+  const [dbError, setDbError] = useState(null);
+  const [toast, setToast] = useState(null);
+
+  const showToast = useCallback((message, type = 'success') => {
+    const id = Date.now() + Math.random();
+    setToast({ id, message, type });
+    setTimeout(() => {
+      setToast((prev) => (prev && prev.id === id ? null : prev));
+    }, 3400);
+  }, []);
+
+  // 1. Auth Session Listener
+  useEffect(() => {
+    if (!isSupabaseConfigured || !supabase) {
+      setAuthLoading(false);
+      return;
+    }
+
+    let mounted = true;
+    supabase.auth.getSession().then(({ data, error }) => {
+      if (!mounted) return;
+      if (error) {
+        setSession(null);
+      } else {
+        setSession(data?.session || null);
+      }
+      setAuthLoading(false);
+    });
+
+    const { data: authListener } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+      if (mounted) setSession(nextSession);
+    });
+
+    return () => {
+      mounted = false;
+      authListener?.subscription?.unsubscribe();
+    };
+  }, []);
+
+  // 2. Fetch Public & Operational Data from Supabase
+  const refreshAllData = useCallback(async () => {
+    if (!isSupabaseConfigured || !supabase) {
+      setLoadingData(false);
+      return;
+    }
+
+    setLoadingData(true);
+    setDbError(null);
+
+    try {
+      const [trtRes, setRes, bookRes, stfRes, schRes, notifRes] = await Promise.all([
+        supabase.from('treatments').select('*').order('created_at', { ascending: true }),
+        supabase.from('salon_settings').select('*').eq('id', 1).maybeSingle(),
+        supabase.from('bookings').select('*').order('created_at', { ascending: false }),
+        supabase.from('staff').select('*').order('created_at', { ascending: true }),
+        supabase.from('staff_schedules').select('*').order('schedule_date', { ascending: false }),
+        supabase
+          .from('notifications')
+          .select('*')
+          .order('created_at', { ascending: false })
+          .limit(20),
+      ]);
+
+      if (trtRes.error) throw trtRes.error;
+      if (bookRes.error) throw bookRes.error;
+
+      setTreatments((trtRes.data || []).map(mapTreatmentFromDb));
+      setAdminProfile(mapSettingsFromDb(setRes.data));
+      setReservations((bookRes.data || []).map(mapBookingFromDb));
+      if (!stfRes.error) setStaff((stfRes.data || []).map(mapStaffFromDb));
+      if (!schRes.error) setSchedules((schRes.data || []).map(mapScheduleFromDb));
+      if (!notifRes.error) setNotifications((notifRes.data || []).map(mapNotificationFromDb));
+    } catch (err) {
+      setDbError(err?.message || 'Gagal memuat data dari Supabase.');
+    } finally {
+      setLoadingData(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    refreshAllData();
+  }, [refreshAllData]);
+
+  // 3. Realtime Subscription for `bookings`
+  useEffect(() => {
+    if (!isSupabaseConfigured || !supabase) return;
+
+    const channel = supabase
+      .channel('bookings-changes')
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'bookings' },
+        (payload) => {
+          if (payload.eventType === 'INSERT' && payload.new) {
+            const mapped = mapBookingFromDb(payload.new);
+            setReservations((prev) => {
+              if (prev.some((b) => b.id === mapped.id || b.bookingCode === mapped.bookingCode)) {
+                return prev;
+              }
+              return [mapped, ...prev];
+            });
+            setNotifications((prev) => [
+              {
+                id: `rt-${mapped.id}`,
+                title:
+                  mapped.source === 'walk-in'
+                    ? `Walk-In Baru ${mapped.bookingCode}`
+                    : `Reservasi Baru ${mapped.bookingCode}`,
+                message: `${mapped.customerName} memesan ${mapped.treatmentName} pada ${mapped.startTime}.`,
+                bookingCode: mapped.bookingCode,
+                read: false,
+                timeLabel: 'Baru saja',
+              },
+              ...prev.filter((n) => n.bookingCode !== mapped.bookingCode),
+            ]);
+            showToast(`Reservasi baru masuk: ${mapped.bookingCode} (${mapped.customerName})`);
+          } else if (payload.eventType === 'UPDATE' && payload.new) {
+            const mapped = mapBookingFromDb(payload.new);
+            setReservations((prev) => prev.map((r) => (r.id === mapped.id ? mapped : r)));
+          } else if (payload.eventType === 'DELETE' && payload.old) {
+            setReservations((prev) => prev.filter((r) => r.id !== payload.old.id));
+          }
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'treatments' },
+        () => refreshAllData()
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'salon_settings' },
+        () => refreshAllData()
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'staff' },
+        () => refreshAllData()
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'staff_schedules' },
+        () => refreshAllData()
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'notifications' },
+        () => refreshAllData()
+      )
+      .subscribe((status) => {
+        if (status === 'SUBSCRIBED') refreshAllData();
+      });
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [refreshAllData, showToast]);
+
+  // Query occupied slots directly from Supabase for a selected booking_date
+  const fetchBookedSlotsForDate = useCallback(async (bookingDate) => {
+    if (!isSupabaseConfigured || !supabase || !bookingDate) return [];
+    const { data, error } = await supabase
+      .from('bookings')
+      .select('id, start_time, category, status')
+      .eq('booking_date', bookingDate)
+      .neq('status', 'Dibatalkan');
+
+    if (error) {
+      return [];
+    }
+    return data || [];
+  }, []);
+
+  const isSlotBooked = useCallback(
+    (date, startTime, category, excludeId = null) => {
+      if (!date || !startTime) return false;
+      return reservations.some(
+        (r) =>
+          r.id !== excludeId &&
+          r.status !== 'Dibatalkan' &&
+          r.date === date &&
+          r.startTime === startTime &&
+          (!category || r.category === category)
+      );
+    },
+    [reservations]
+  );
+
+  // Upload design reference image to Supabase Storage bucket `booking-designs`
+  const uploadDesignImage = useCallback(async (file) => {
+    if (!file) return null;
+    if (!isSupabaseConfigured || !supabase) {
+      throw new Error('Supabase belum dikonfigurasi.');
+    }
+
+    const ext = file.name.split('.').pop()?.toLowerCase() || 'png';
+    const fileName = `design-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
+    const filePath = `references/${fileName}`;
+
+    const { error: uploadError } = await supabase.storage
+      .from('booking-designs')
+      .upload(filePath, file, {
+        cacheControl: '3600',
+        upsert: false,
+      });
+
+    if (uploadError) {
+      throw new Error(`Gagal mengunggah gambar desain: ${uploadError.message}`);
+    }
+
+    const { data: urlData } = supabase.storage.from('booking-designs').getPublicUrl(filePath);
+    return urlData?.publicUrl || null;
+  }, []);
+
+  // Generate next sequential booking_code (e.g., RVS-057)
+  const getNextBookingCode = useCallback(async () => {
+    let maxNum = 56;
+    if (isSupabaseConfigured && supabase) {
+      const { data } = await supabase.from('bookings').select('booking_code');
+      for (const row of data || []) {
+        const match = /^RVS-(\d+)$/i.exec(row.booking_code || '');
+        if (match) {
+          const n = parseInt(match[1], 10);
+          if (n > maxNum) maxNum = n;
+        }
+      }
+    } else {
+      for (const r of reservations) {
+        const match = /^RVS-(\d+)$/i.exec(r.bookingCode || '');
+        if (match) {
+          const n = parseInt(match[1], 10);
+          if (n > maxNum) maxNum = n;
+        }
+      }
+    }
+    return `RVS-${String(maxNum + 1).padStart(3, '0')}`;
+  }, [reservations]);
+
+  const createReservation = useCallback(
+    async (payload) => {
+      if (!isSupabaseConfigured || !supabase) {
+        throw new Error('Konfigurasi Supabase belum tersedia (.env).');
+      }
+
+      let designImageUrl = payload.designImageUrl || null;
+      if (payload.designFile) {
+        designImageUrl = await uploadDesignImage(payload.designFile);
+      }
+
+      const bookingCode = await getNextBookingCode();
+      const hasCustomDesign = Boolean(designImageUrl || (payload.notes && payload.notes.trim()));
+      const source = payload.source === 'Walk-In' || payload.source === 'walk-in' ? 'walk-in' : 'online';
+      const status =
+        source === 'walk-in' && adminProfile?.autoConfirmWalkIn
+          ? 'Dikonfirmasi'
+          : payload.status || 'Menunggu';
+
+      const insertPayload = {
+        booking_code: bookingCode,
+        customer_name: payload.customerName.trim(),
+        customer_phone: payload.phone ? payload.phone.trim() : '081234567890',
+        category: payload.category,
+        treatment_id: payload.treatmentId || null,
+        treatment_name: payload.treatmentName,
+        base_price: Number(payload.basePrice) || 150000,
+        final_price: hasCustomDesign ? null : Number(payload.basePrice) || 150000,
+        custom_price_label: hasCustomDesign ? 'Menyesuaikan request design' : null,
+        booking_date: payload.date,
+        start_time: payload.startTime,
+        duration_minutes: payload.durationMinutes || (payload.category === 'Nails' ? 120 : 90),
+        duration_label: payload.durationLabel || (payload.category === 'Nails' ? '2 jam' : '1,5 jam'),
+        status,
+        design_image_url: designImageUrl,
+        notes: payload.notes ? payload.notes.trim() : '',
+        booking_source: source,
+      };
+
+      const { data, error } = await supabase
+        .from('bookings')
+        .insert(insertPayload)
+        .select('*')
+        .single();
+
+      if (error) {
+        throw new Error(error.message);
+      }
+
+      // Persist notification row for Admin inbox
+      const notifRow = {
+        title: source === 'walk-in' ? `Walk-In Baru ${bookingCode}` : `Reservasi Baru ${bookingCode}`,
+        message: `${insertPayload.customer_name} memesan ${insertPayload.treatment_name} pada ${insertPayload.start_time}.`,
+        booking_code: bookingCode,
+        is_read: false,
+      };
+      const { data: notifCreated } = await supabase
+        .from('notifications')
+        .insert(notifRow)
+        .select('*')
+        .maybeSingle();
+
+      const mapped = mapBookingFromDb(data);
+      setReservations((prev) => {
+        if (prev.some((r) => r.id === mapped.id)) return prev;
+        return [mapped, ...prev];
+      });
+      if (notifCreated) {
+        setNotifications((prev) => [mapNotificationFromDb(notifCreated), ...prev].slice(0, 20));
+      }
+      return mapped;
+    },
+    [adminProfile?.autoConfirmWalkIn, getNextBookingCode, uploadDesignImage]
+  );
+
+  const updateReservation = useCallback(
+    async (id, updates) => {
+      if (!isSupabaseConfigured || !supabase) return;
+      const dbUpdates = {
+        category: updates.category,
+        treatment_name: updates.treatmentName,
+        base_price: updates.basePrice,
+        final_price: updates.finalPrice,
+        custom_price_label: updates.customPriceLabel,
+        booking_date: updates.date,
+        start_time: updates.startTime,
+        duration_minutes: updates.durationMinutes,
+        duration_label: updates.durationLabel,
+        status: updates.status,
+        notes: updates.notes,
+      };
+
+      const { data, error } = await supabase
+        .from('bookings')
+        .update(dbUpdates)
+        .eq('id', id)
+        .select('*')
+        .single();
+
+      if (error) {
+        showToast(`Gagal memperbarui reservasi: ${error.message}`, 'info');
+        return;
+      }
+
+      const mapped = mapBookingFromDb(data);
+      setReservations((prev) => prev.map((r) => (r.id === id ? mapped : r)));
+      showToast(`Reservasi ${mapped.bookingCode} berhasil diperbarui`);
+    },
+    [showToast]
+  );
+
+  const updateReservationStatus = useCallback(
+    async (id, status) => {
+      if (!isSupabaseConfigured || !supabase) return;
+      const { data, error } = await supabase
+        .from('bookings')
+        .update({ status })
+        .eq('id', id)
+        .select('*')
+        .single();
+
+      if (error) {
+        showToast(`Gagal memperbarui status: ${error.message}`, 'info');
+        return;
+      }
+
+      const mapped = mapBookingFromDb(data);
+      setReservations((prev) => prev.map((r) => (r.id === id ? mapped : r)));
+      showToast(`Status ${mapped.bookingCode} diubah menjadi ${status}`);
+    },
+    [showToast]
+  );
+
+  // Treatment CRUD
+  const addTreatment = useCallback(
+    async (treatment) => {
+      if (!isSupabaseConfigured || !supabase) return;
+      const { data, error } = await supabase
+        .from('treatments')
+        .insert({
+          category: treatment.category,
+          name: treatment.name,
+          price: Number(treatment.price) || 100000,
+          duration_label: treatment.durationLabel || '± 1,5 jam',
+          duration_minutes: treatment.durationMinutes || (treatment.category === 'Nails' ? 120 : 90),
+          retention: treatment.retention || '± 3 - 4 minggu',
+          description: treatment.description || '',
+          image_url: treatment.image || null,
+          is_active: treatment.active !== false,
+        })
+        .select('*')
+        .single();
+
+      if (error) {
+        showToast(`Gagal menambah treatment: ${error.message}`, 'info');
+        return;
+      }
+
+      const mapped = mapTreatmentFromDb(data);
+      setTreatments((prev) => [...prev, mapped]);
+      showToast(`Treatment ${mapped.name} ditambahkan`);
+    },
+    [showToast]
+  );
+
+  const updateTreatment = useCallback(
+    async (id, updates) => {
+      if (!isSupabaseConfigured || !supabase) return;
+      const { data, error } = await supabase
+        .from('treatments')
+        .update({
+          category: updates.category,
+          name: updates.name,
+          price: Number(updates.price) || 100000,
+          duration_label: updates.durationLabel,
+          duration_minutes: updates.durationMinutes,
+          image_url: updates.image,
+          is_active: updates.active !== false,
+        })
+        .eq('id', id)
+        .select('*')
+        .single();
+
+      if (error) {
+        showToast(`Gagal mengubah treatment: ${error.message}`, 'info');
+        return;
+      }
+
+      const mapped = mapTreatmentFromDb(data);
+      setTreatments((prev) => prev.map((t) => (t.id === id ? mapped : t)));
+      showToast('Data treatment berhasil disimpan');
+    },
+    [showToast]
+  );
+
+  const deleteTreatment = useCallback(
+    async (id) => {
+      if (!isSupabaseConfigured || !supabase) return;
+      const { error } = await supabase.from('treatments').delete().eq('id', id);
+      if (error) {
+        showToast(`Gagal menghapus treatment: ${error.message}`, 'info');
+        return;
+      }
+      setTreatments((prev) => prev.filter((t) => t.id !== id));
+      showToast('Treatment berhasil dihapus', 'info');
+    },
+    [showToast]
+  );
+
+  // Staff CRUD
+  const addStaff = useCallback(
+    async (member) => {
+      if (!isSupabaseConfigured || !supabase) return;
+      const { data, error } = await supabase
+        .from('staff')
+        .insert({
+          name: member.name,
+          phone: member.phone,
+          specialty: member.specialty || 'Eyelash & Nails Specialist',
+          is_active: member.active !== false,
+        })
+        .select('*')
+        .single();
+
+      if (error) {
+        showToast(`Gagal menambah staff: ${error.message}`, 'info');
+        return;
+      }
+
+      const mapped = mapStaffFromDb(data);
+      setStaff((prev) => [...prev, mapped]);
+      showToast(`Staff ${mapped.name} berhasil ditambahkan`);
+    },
+    [showToast]
+  );
+
+  const updateStaff = useCallback(
+    async (id, updates) => {
+      if (!isSupabaseConfigured || !supabase) return;
+      const { data, error } = await supabase
+        .from('staff')
+        .update({
+          name: updates.name,
+          phone: updates.phone,
+          specialty: updates.specialty,
+          is_active: updates.active !== false,
+        })
+        .eq('id', id)
+        .select('*')
+        .single();
+
+      if (error) {
+        showToast(`Gagal memperbarui staff: ${error.message}`, 'info');
+        return;
+      }
+
+      const mapped = mapStaffFromDb(data);
+      setStaff((prev) => prev.map((s) => (s.id === id ? mapped : s)));
+      showToast('Data staff diperbarui');
+    },
+    [showToast]
+  );
+
+  const deleteStaff = useCallback(
+    async (id) => {
+      if (!isSupabaseConfigured || !supabase) return;
+      const { error } = await supabase.from('staff').delete().eq('id', id);
+      if (error) {
+        showToast(`Gagal menghapus staff: ${error.message}`, 'info');
+        return;
+      }
+      setStaff((prev) => prev.filter((s) => s.id !== id));
+      setSchedules((prev) => prev.filter((sch) => sch.staffId !== id));
+      showToast('Staff berhasil dihapus', 'info');
+    },
+    [showToast]
+  );
+
+  // Staff Schedule CRUD
+  const addSchedule = useCallback(
+    async (schedule) => {
+      if (!isSupabaseConfigured || !supabase) return;
+      const { data, error } = await supabase
+        .from('staff_schedules')
+        .insert({
+          staff_id: schedule.staffId,
+          staff_name: schedule.staffName,
+          schedule_type: schedule.type,
+          schedule_date: schedule.date,
+          start_time: schedule.startTime,
+          end_time: schedule.endTime,
+          is_active: schedule.active !== false,
+          note: schedule.note || '',
+        })
+        .select('*')
+        .single();
+
+      if (error) {
+        showToast(`Gagal menambah jadwal: ${error.message}`, 'info');
+        return;
+      }
+
+      const mapped = mapScheduleFromDb(data);
+      setSchedules((prev) => [mapped, ...prev]);
+      showToast('Jadwal staff ditambahkan');
+    },
+    [showToast]
+  );
+
+  const updateSchedule = useCallback(
+    async (id, updates) => {
+      if (!isSupabaseConfigured || !supabase) return;
+      const { data, error } = await supabase
+        .from('staff_schedules')
+        .update({
+          staff_id: updates.staffId,
+          staff_name: updates.staffName,
+          schedule_type: updates.type,
+          schedule_date: updates.date,
+          start_time: updates.startTime,
+          end_time: updates.endTime,
+          is_active: updates.active !== false,
+        })
+        .eq('id', id)
+        .select('*')
+        .single();
+
+      if (error) {
+        showToast(`Gagal memperbarui jadwal: ${error.message}`, 'info');
+        return;
+      }
+
+      const mapped = mapScheduleFromDb(data);
+      setSchedules((prev) => prev.map((s) => (s.id === id ? mapped : s)));
+      showToast('Jadwal staff diperbarui');
+    },
+    [showToast]
+  );
+
+  const deleteSchedule = useCallback(
+    async (id) => {
+      if (!isSupabaseConfigured || !supabase) return;
+      const { error } = await supabase.from('staff_schedules').delete().eq('id', id);
+      if (error) {
+        showToast(`Gagal menghapus jadwal: ${error.message}`, 'info');
+        return;
+      }
+      setSchedules((prev) => prev.filter((s) => s.id !== id));
+      showToast('Jadwal dihapus', 'info');
+    },
+    [showToast]
+  );
+
+  // Admin Profile & Settings
+  const updateAdminProfile = useCallback(
+    async (updates) => {
+      const merged = { ...adminProfile, ...updates };
+      setAdminProfile(merged);
+      if (!isSupabaseConfigured || !supabase) return;
+
+      const { error } = await supabase.from('salon_settings').upsert({
+        id: 1,
+        salon_name: merged.salonName,
+        salon_tagline: merged.salonTagline,
+        promo_text: merged.promoText,
+        is_promo_active: merged.isPromoActive !== false,
+        admin_full_name: merged.fullName,
+        admin_email: merged.email,
+        admin_whatsapp: merged.whatsapp,
+        auto_confirm_walk_in: merged.autoConfirmWalkIn !== false,
+        updated_at: new Date().toISOString(),
+      });
+
+      if (error) {
+        showToast(`Gagal menyimpan pengaturan: ${error.message}`, 'info');
+        return;
+      }
+      showToast('Perubahan profil & pengaturan disimpan ke Supabase');
+    },
+    [adminProfile, showToast]
+  );
+
+  const markNotificationRead = useCallback(async (id) => {
+    setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, read: true } : n)));
+    if (isSupabaseConfigured && supabase && !String(id).startsWith('rt-')) {
+      await supabase.from('notifications').update({ is_read: true }).eq('id', id);
+    }
+  }, []);
+
+  const markAllNotificationsRead = useCallback(async () => {
+    setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
+    if (isSupabaseConfigured && supabase) {
+      await supabase.from('notifications').update({ is_read: true }).eq('is_read', false);
+    }
+  }, []);
+
+  // Auth Helpers
+  const signInAdmin = useCallback(async (email, password) => {
+    if (!isSupabaseConfigured || !supabase) {
+      throw new Error('Supabase belum dikonfigurasi pada file .env.');
+    }
+    const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+    if (error) throw error;
+    setSession(data.session);
+    return data.session;
+  }, []);
+
+  const signOutAdmin = useCallback(async () => {
+    if (isSupabaseConfigured && supabase) {
+      await supabase.auth.signOut();
+    }
+    setSession(null);
+    showToast('Berhasil keluar dari sesi Admin', 'info');
+  }, [showToast]);
+
+  const metrics = useMemo(() => {
+    const total = reservations.length;
+    const menunggu = reservations.filter((r) => r.status === 'Menunggu').length;
+    const dikonfirmasi = reservations.filter((r) => r.status === 'Dikonfirmasi').length;
+    const selesai = reservations.filter((r) => r.status === 'Selesai').length;
+    return { total, menunggu, dikonfirmasi, selesai };
+  }, [reservations]);
+
+  const unreadCount = useMemo(
+    () => notifications.filter((n) => !n.read).length,
+    [notifications]
+  );
+
+  const value = {
+    isSupabaseConfigured,
+    session,
+    authLoading,
+    loadingData,
+    dbError,
+    treatments,
+    reservations,
+    staff,
+    schedules,
+    todayAssignments,
+    adminProfile,
+    notifications,
+    metrics,
+    unreadCount,
+    toast,
+    showToast,
+    refreshAllData,
+    fetchBookedSlotsForDate,
+    isSlotBooked,
+    createReservation,
+    updateReservation,
+    updateReservationStatus,
+    addTreatment,
+    updateTreatment,
+    deleteTreatment,
+    addStaff,
+    updateStaff,
+    deleteStaff,
+    addSchedule,
+    updateSchedule,
+    deleteSchedule,
+    updateAdminProfile,
+    markNotificationRead,
+    markAllNotificationsRead,
+    signInAdmin,
+    signOutAdmin,
+  };
+
+  return <SalonContext.Provider value={value}>{children}</SalonContext.Provider>;
+}
+
+export function useSalon() {
+  const ctx = useContext(SalonContext);
+  if (!ctx) throw new Error('useSalon must be used inside SalonProvider');
+  return ctx;
+}

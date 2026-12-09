@@ -150,7 +150,13 @@ export function SalonProvider({ children }) {
   const [loadingData, setLoadingData] = useState(isSupabaseConfigured);
   const [dbError, setDbError] = useState(null);
   const [toast, setToast] = useState(null);
+  const [bookingRealtimeStatus, setBookingRealtimeStatus] = useState(
+    isSupabaseConfigured ? 'CONNECTING' : 'CLOSED'
+  );
+  const [bookingSyncError, setBookingSyncError] = useState(null);
   const reservationsRef = useRef(reservations);
+  const bookingEventRevisionRef = useRef(0);
+  const bookingFetchSequenceRef = useRef(0);
 
   useEffect(() => {
     reservationsRef.current = reservations;
@@ -162,6 +168,39 @@ export function SalonProvider({ children }) {
     setTimeout(() => {
       setToast((prev) => (prev && prev.id === id ? null : prev));
     }, 3400);
+  }, []);
+
+  const fetchBookings = useCallback(async () => {
+    if (!isSupabaseConfigured || !supabase) return false;
+
+    const fetchSequence = ++bookingFetchSequenceRef.current;
+    const eventRevision = bookingEventRevisionRef.current;
+    try {
+      const { data, error } = await supabase
+        .from('bookings')
+        .select('*')
+        .order('created_at', { ascending: false });
+
+      if (error) throw error;
+
+      if (
+        fetchSequence !== bookingFetchSequenceRef.current ||
+        eventRevision !== bookingEventRevisionRef.current
+      ) {
+        return false;
+      }
+
+      const mappedBookings = (data || []).map(mapBookingFromDb);
+      reservationsRef.current = mappedBookings;
+      setReservations(mappedBookings);
+      setBookingSyncError(null);
+      return true;
+    } catch (error) {
+      if (fetchSequence === bookingFetchSequenceRef.current) {
+        setBookingSyncError(error?.message || 'Gagal menyinkronkan reservasi.');
+      }
+      return false;
+    }
   }, []);
 
   // 1. Auth Session Listener
@@ -201,6 +240,8 @@ export function SalonProvider({ children }) {
 
     setLoadingData(true);
     setDbError(null);
+    const fetchSequence = ++bookingFetchSequenceRef.current;
+    const eventRevision = bookingEventRevisionRef.current;
 
     try {
       const [trtRes, setRes, bookRes, stfRes, schRes, closedRes, notifRes] = await Promise.all([
@@ -226,7 +267,14 @@ export function SalonProvider({ children }) {
 
       setTreatments((trtRes.data || []).map(mapTreatmentFromDb));
       setAdminProfile(mapSettingsFromDb(setRes.data));
-      setReservations((bookRes.data || []).map(mapBookingFromDb));
+      if (
+        fetchSequence === bookingFetchSequenceRef.current &&
+        eventRevision === bookingEventRevisionRef.current
+      ) {
+        const mappedBookings = (bookRes.data || []).map(mapBookingFromDb);
+        reservationsRef.current = mappedBookings;
+        setReservations(mappedBookings);
+      }
       setClosedDates((closedRes.data || []).map(mapClosedDateFromDb));
       if (!stfRes.error) setStaff((stfRes.data || []).map(mapStaffFromDb));
       if (!schRes.error) setSchedules((schRes.data || []).map(mapScheduleFromDb));
@@ -251,6 +299,35 @@ export function SalonProvider({ children }) {
     }
   }, []);
 
+  const refreshNotifications = useCallback(async () => {
+    if (!isSupabaseConfigured || !supabase) return;
+
+    try {
+      const { data, error } = await supabase
+        .from('notifications')
+        .select('*')
+        .order('created_at', { ascending: false })
+        .limit(20);
+
+      if (error) throw error;
+
+      const persistedNotifications = (data || []).map(mapNotificationFromDb);
+      setNotifications((prev) => {
+        const persistedBookingCodes = new Set(
+          persistedNotifications.map((notification) => notification.bookingCode).filter(Boolean)
+        );
+        const transientNotifications = prev.filter(
+          (notification) =>
+            String(notification.id).startsWith('rt-') &&
+            !persistedBookingCodes.has(notification.bookingCode)
+        );
+        return [...transientNotifications, ...persistedNotifications].slice(0, 20);
+      });
+    } catch (error) {
+      setDbError(`Gagal menyinkronkan notifikasi: ${error?.message || 'Koneksi tidak tersedia.'}`);
+    }
+  }, []);
+
   useEffect(() => {
     refreshAllData();
   }, [refreshAllData]);
@@ -259,6 +336,7 @@ export function SalonProvider({ children }) {
   useEffect(() => {
     if (!isSupabaseConfigured || !supabase) return;
 
+    setBookingRealtimeStatus('CONNECTING');
     const channel = supabase
       .channel('admin-realtime-bookings')
       .on(
@@ -266,6 +344,7 @@ export function SalonProvider({ children }) {
         { event: '*', schema: 'public', table: 'bookings' },
         (payload) => {
           if (payload.eventType === 'INSERT' && payload.new) {
+            bookingEventRevisionRef.current += 1;
             const mapped = mapBookingFromDb(payload.new);
             const createdAt = payload.new.created_at || new Date().toISOString();
             const alertId = `rt-booking-${mapped.id}-${Date.parse(createdAt) || Date.now()}`;
@@ -293,8 +372,14 @@ export function SalonProvider({ children }) {
               message: `${mapped.customerName} memesan ${mapped.treatmentName} (${mapped.date} • ${mapped.startTime})`,
               bookingCode: mapped.bookingCode,
               eventType: 'INSERT',
+              customerName: mapped.customerName,
+              treatmentName: mapped.treatmentName,
+              date: mapped.date,
+              startTime: mapped.startTime,
             });
+            void fetchBookings();
           } else if (payload.eventType === 'UPDATE' && payload.new) {
+            bookingEventRevisionRef.current += 1;
             const mapped = mapBookingFromDb(payload.new);
             const previous = reservationsRef.current.find((reservation) => reservation.id === mapped.id);
             const oldStatus = payload.old?.status ?? previous?.status;
@@ -330,10 +415,17 @@ export function SalonProvider({ children }) {
                 message,
                 bookingCode: mapped.bookingCode,
                 eventType: 'UPDATE',
+                customerName: mapped.customerName,
+                treatmentName: mapped.treatmentName,
+                date: mapped.date,
+                startTime: mapped.startTime,
               });
             }
+            void fetchBookings();
           } else if (payload.eventType === 'DELETE' && payload.old) {
+            bookingEventRevisionRef.current += 1;
             setReservations((prev) => prev.filter((r) => r.id !== payload.old.id));
+            void fetchBookings();
           }
         }
       )
@@ -365,16 +457,18 @@ export function SalonProvider({ children }) {
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'notifications' },
-        () => refreshAllData()
+        () => refreshNotifications()
       )
       .subscribe((status) => {
+        setBookingRealtimeStatus(status);
         if (status === 'SUBSCRIBED') refreshAllData();
       });
 
     return () => {
       supabase.removeChannel(channel);
+      setBookingRealtimeStatus('CLOSED');
     };
-  }, [refreshAllData]);
+  }, [fetchBookings, refreshAllData, refreshNotifications]);
 
   // Query occupied slots directly from Supabase for a selected booking_date
   const fetchBookedSlotsForDate = useCallback(async (bookingDate) => {
@@ -1056,11 +1150,14 @@ export function SalonProvider({ children }) {
     adminProfile,
     notifications,
     bookingAlert,
+    bookingRealtimeStatus,
+    bookingSyncError,
     metrics,
     unreadCount,
     toast,
     showToast,
     refreshAllData,
+    fetchBookings,
     fetchBookedSlotsForDate,
     isSlotBooked,
     createReservation,

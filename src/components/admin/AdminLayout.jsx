@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   Bell,
+  BellRing,
   CalendarCheck2,
   CheckCheck,
   ChevronLeft,
@@ -51,6 +52,7 @@ export function AdminLayout({
   bookingAlert,
   soundEnabled,
   onToggleSound,
+  onTestNotification,
   onDismissAlert,
   children,
 }) {
@@ -60,9 +62,12 @@ export function AdminLayout({
     markNotificationRead,
     markAllNotificationsRead,
     metrics,
+    bookingRealtimeStatus,
+    bookingSyncError,
   } = useSalon();
   const [notifOpen, setNotifOpen] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const isRealtimeLive = bookingRealtimeStatus === 'SUBSCRIBED';
 
   return (
     <div className="admin-surface relative flex min-h-screen flex-col pb-20 lg:pb-0">
@@ -129,6 +134,27 @@ export function AdminLayout({
         <BrandLogo align="center" size="md" />
 
         <div className="flex items-center gap-1 relative">
+          <span
+            role="status"
+            aria-live="polite"
+            aria-label={isRealtimeLive ? 'Realtime aktif' : 'Realtime sedang menyinkronkan'}
+            title={
+              bookingSyncError
+                ? `Live realtime; sinkronisasi cadangan gagal: ${bookingSyncError}`
+                : isRealtimeLive
+                  ? 'Realtime terhubung'
+                  : 'Menghubungkan ulang ke realtime'
+            }
+            className="inline-flex items-center gap-1.5 rounded-full px-1.5 py-1 text-[9px] font-semibold text-[#685B5D] sm:px-2 sm:text-[10px]"
+          >
+            <span
+              className={`h-2 w-2 rounded-full ${
+                isRealtimeLive ? 'bg-emerald-500' : 'animate-pulse bg-amber-500'
+              }`}
+            />
+            <span>{isRealtimeLive ? 'Live' : 'Syncing...'}</span>
+          </span>
+
           <motion.button
             type="button"
             whileTap={{ scale: 0.92 }}
@@ -198,6 +224,17 @@ export function AdminLayout({
                   </div>
                 </div>
 
+                <div className="mt-2 flex justify-end">
+                  <button
+                    type="button"
+                    onClick={onTestNotification}
+                    className="inline-flex items-center gap-1.5 rounded-full border border-[#F0B8CA] bg-[#FFF8FA] px-3 py-1.5 text-[11px] font-semibold text-[#882D49] transition-colors hover:bg-[#FCE4EC]"
+                  >
+                    <BellRing className="h-3.5 w-3.5" />
+                    Tes Notifikasi
+                  </button>
+                </div>
+
                 <div className="mt-2 max-h-64 overflow-y-auto space-y-2 no-scrollbar">
                   {notifications.length === 0 ? (
                     <p className="py-4 text-center text-[12px] text-[#7A4B5A]">
@@ -246,12 +283,13 @@ export function AdminLayout({
           <motion.div
             role="status"
             aria-live="polite"
-            initial={{ opacity: 0, y: -14, scale: 0.97 }}
+            initial={{ opacity: 0, y: 14, x: 14, scale: 0.97 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: -10, scale: 0.98 }}
-            className="fixed left-1/2 top-[68px] z-[80] w-[calc(100%-24px)] max-w-lg -translate-x-1/2 rounded-2xl border border-[#F0B8CA] bg-white p-3.5 shadow-[0_18px_48px_rgba(87,35,53,0.22)] sm:top-20 sm:p-4"
+            exit={{ opacity: 0, y: 12, x: 12, scale: 0.98 }}
+            className="fixed bottom-[calc(5rem+env(safe-area-inset-bottom))] right-3 z-50 w-[calc(100%-24px)] max-w-sm overflow-hidden rounded-2xl border border-[#F0B8CA] bg-white shadow-[0_18px_48px_rgba(87,35,53,0.22)] sm:bottom-5 sm:right-5"
           >
-            <div className="flex items-start gap-3">
+            <div className="absolute inset-y-0 left-0 w-1 bg-[#882D49]" />
+            <div className="flex items-start gap-3 p-3.5 pl-4">
               <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#FCE4EC] text-[#882D49]">
                 <Bell className="h-4 w-4" />
               </div>
@@ -259,9 +297,19 @@ export function AdminLayout({
                 <p className="font-serif-brand text-[14px] font-bold text-[#882D49]">
                   {bookingAlert.title}
                 </p>
-                <p className="mt-0.5 text-[12px] leading-snug text-[#5C3A45]">
-                  {bookingAlert.message}
+                <p className="mt-0.5 truncate text-[12px] font-semibold text-[#2D1820]">
+                  {bookingAlert.customerName || bookingAlert.message}
+                  {bookingAlert.customerName && bookingAlert.bookingCode
+                    ? ` · ${bookingAlert.bookingCode}`
+                    : ''}
                 </p>
+                {bookingAlert.treatmentName && (
+                  <p className="mt-0.5 text-[11.5px] leading-snug text-[#5C3A45]">
+                    {bookingAlert.treatmentName}
+                    {bookingAlert.date ? ` · ${bookingAlert.date}` : ''}
+                    {bookingAlert.startTime ? ` · ${bookingAlert.startTime}` : ''}
+                  </p>
+                )}
                 <motion.button
                   type="button"
                   whileTap={{ scale: 0.97 }}

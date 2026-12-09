@@ -15,31 +15,44 @@ import {
 import { AssetImage } from '../common/AssetImage';
 import { useSalon } from '../../context/SalonContext';
 import { ASSET_IMAGES } from '../../data/initialData';
+import { formatTimeRange, getTodayISO } from '../../utils/formatters';
 
-export function DashboardTab({ onSeeAllReservations, onSelectReservation, onFilterStatus }) {
-  const { metrics, reservations, todayAssignments, showToast } = useSalon();
-  const [notificationPermission, setNotificationPermission] = React.useState(() =>
-    typeof window !== 'undefined' && 'Notification' in window
-      ? window.Notification.permission
-      : 'unsupported'
-  );
+export function DashboardTab({
+  onSeeAllReservations,
+  onSelectReservation,
+  onFilterStatus,
+  notificationPermission,
+  onEnableNotifications,
+}) {
+  const { metrics, reservations, todayAssignments } = useSalon();
   const [permissionBannerDismissed, setPermissionBannerDismissed] = React.useState(false);
 
   const recentReservations = reservations.slice(0, 4);
-
-  const enableBrowserNotifications = async () => {
-    try {
-      const permission = await window.Notification.requestPermission();
-      setNotificationPermission(permission);
-      if (permission === 'granted') {
-        showToast('Notifikasi browser berhasil diaktifkan.');
-      } else if (permission === 'denied') {
-        showToast('Izin notifikasi ditolak. Ubah izin situs melalui pengaturan browser.', 'info');
-      }
-    } catch (error) {
-      showToast(`Gagal meminta izin notifikasi: ${error.message}`, 'info');
-    }
-  };
+  const todayBookings = reservations
+    .filter(
+      (reservation) =>
+        reservation.date === getTodayISO() &&
+        reservation.status !== 'Dibatalkan' &&
+        reservation.status !== 'Ditolak'
+    )
+    .sort((a, b) => a.startTime.localeCompare(b.startTime));
+  const scheduleItems = todayBookings.length
+    ? todayBookings.map((reservation) => ({
+        id: reservation.id,
+        timeRange: formatTimeRange(reservation.startTime, reservation.durationMinutes),
+        customerName: reservation.customerName,
+        treatmentName: reservation.treatmentName,
+      }))
+    : todayAssignments;
+  const isAppleMobile =
+    typeof navigator !== 'undefined' &&
+    (/iPad|iPhone|iPod/.test(navigator.userAgent) ||
+      (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1));
+  const isStandalone =
+    typeof window !== 'undefined' &&
+    ((window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) ||
+      navigator.standalone === true);
+  const showInstallInstructions = isAppleMobile && !isStandalone;
 
   const metricCards = [
     {
@@ -71,21 +84,31 @@ export function DashboardTab({ onSeeAllReservations, onSelectReservation, onFilt
   return (
     <div className="relative mx-auto w-full max-w-[1400px] px-5 pt-4 pb-8 sm:px-7 lg:px-10 lg:pt-8">
       <div className="relative z-10">
-        {notificationPermission === 'default' && !permissionBannerDismissed && (
-          <div className="mb-4 flex items-start gap-3 rounded-2xl border border-[#F0B8CA] bg-white/90 p-3.5 shadow-sm sm:items-center">
+        {notificationPermission !== 'granted' && !permissionBannerDismissed && (
+          <div className="mb-4 flex items-start gap-3 rounded-2xl border border-[#F0B8CA] bg-white/95 p-3.5 shadow-sm sm:items-center">
             <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#FCE4EC] text-[#882D49]">
               <BellRing className="h-4 w-4" />
             </div>
             <p className="flex-1 text-[12px] leading-snug text-[#5C3A45]">
-              Aktifkan notifikasi browser agar tetap mendapat peringatan saat tab diminimalkan.
+              {showInstallInstructions
+                ? "Pengguna iPad/iPhone: Ketuk ikon Share (Kotak Panah Atas) di Safari → pilih 'Tambah ke Layar Utama (Add to Home Screen)', lalu buka aplikasi dari ikon tersebut untuk mengaktifkan notifikasi."
+                : notificationPermission === 'unsupported'
+                  ? 'Notifikasi sistem tidak didukung browser ini. Gunakan browser modern atau aplikasi PWA yang terpasang.'
+                  : notificationPermission === 'denied'
+                    ? 'Izin notifikasi diblokir. Ubah izin situs melalui pengaturan browser untuk menerima peringatan booking.'
+                    : 'Aktifkan notifikasi browser agar tetap mendapat peringatan saat tab diminimalkan.'}
             </p>
-            <button
-              type="button"
-              onClick={enableBrowserNotifications}
-              className="shrink-0 rounded-xl bg-[#882D49] px-3 py-2 text-[11px] font-bold text-white transition-colors hover:bg-[#6E223B]"
-            >
-              Aktifkan Notifikasi
-            </button>
+            {!showInstallInstructions &&
+              notificationPermission !== 'unsupported' &&
+              notificationPermission !== 'denied' && (
+                <button
+                  type="button"
+                  onClick={onEnableNotifications}
+                  className="shrink-0 rounded-xl bg-[#882D49] px-3 py-2 text-[11px] font-bold text-white transition-colors hover:bg-[#6E223B]"
+                >
+                  Aktifkan Notifikasi Real-Time
+                </button>
+              )}
             <button
               type="button"
               onClick={() => setPermissionBannerDismissed(true)}
@@ -214,7 +237,7 @@ export function DashboardTab({ onSeeAllReservations, onSelectReservation, onFilt
           </div>
 
           <div className="space-y-2.5">
-            {todayAssignments.map((item) => (
+            {scheduleItems.map((item) => (
               <div
                 key={item.id}
                 className="tactile-pink-card rounded-2xl px-3.5 py-2.5 flex items-center justify-between gap-2"
@@ -224,7 +247,9 @@ export function DashboardTab({ onSeeAllReservations, onSelectReservation, onFilt
                   <span className="text-[13px] font-bold text-[#2D1820]">{item.timeRange}</span>
                 </div>
                 <span className="text-[12.5px] font-medium text-[#4A2E37] text-right truncate">
-                  {item.staffName} - {item.treatmentName}
+                  {item.customerName
+                    ? `${item.customerName} · ${item.treatmentName}`
+                    : `${item.staffName} - ${item.treatmentName}`}
                 </span>
               </div>
             ))}

@@ -10,11 +10,16 @@ import { MoreTab } from './MoreTab';
 import { useSalon } from '../../context/SalonContext';
 
 export function AdminPortal() {
-  const { signOutAdmin, showToast, bookingAlert, notifications, markNotificationRead } = useSalon();
+  const { signOutAdmin, showToast, bookingAlert, fetchBookings } = useSalon();
   const navigate = useNavigate();
 
   const [activeTab, setActiveTab] = useState('dashboard');
   const [soundEnabled, setSoundEnabled] = useState(true);
+  const [notificationPermission, setNotificationPermission] = useState(() =>
+    typeof window !== 'undefined' && 'Notification' in window
+      ? window.Notification.permission
+      : 'unsupported'
+  );
   const [dismissedAlertId, setDismissedAlertId] = useState(null);
   const [selectedReservationId, setSelectedReservationId] = useState(null);
   const [reservationMode, setReservationMode] = useState('list'); // 'list' | 'detail' | 'edit'
@@ -23,9 +28,8 @@ export function AdminPortal() {
   const [staffMode, setStaffMode] = useState('list'); // 'list' | 'schedule'
   const [moreSubView, setMoreSubView] = useState('menu'); // 'menu' | 'profile' | 'password' | 'settings' | 'about'
   const audioContextRef = useRef(null);
+  const audioUnlockedRef = useRef(false);
   const lastHandledAlertIdRef = useRef(null);
-  const notificationsRef = useRef(notifications);
-  notificationsRef.current = notifications;
 
   const handleTabChange = (tab) => {
     setActiveTab(tab);
@@ -119,38 +123,177 @@ export function AdminPortal() {
     }
   }, [showToast]);
 
+  const unlockAudio = useCallback(() => {
+    if (audioUnlockedRef.current) return;
+    const AudioContextConstructor = window.AudioContext || window.webkitAudioContext;
+    if (!AudioContextConstructor) return;
+
+    try {
+      const audioContext =
+        audioContextRef.current || new AudioContextConstructor();
+      audioContextRef.current = audioContext;
+
+      if (audioContext.state === 'suspended') {
+        audioContext.resume().then(() => {
+          audioUnlockedRef.current = true;
+        }).catch((error) => {
+          showToast(`Audio notifikasi tidak dapat diaktifkan: ${error.message}`, 'info');
+        });
+      } else {
+        audioUnlockedRef.current = true;
+      }
+    } catch (error) {
+      showToast(`Audio notifikasi tidak dapat diaktifkan: ${error.message}`, 'info');
+    }
+  }, [showToast]);
+
+  useEffect(() => {
+    const onFirstInteraction = () => {
+      unlockAudio();
+      window.removeEventListener('pointerdown', onFirstInteraction);
+      window.removeEventListener('keydown', onFirstInteraction);
+    };
+
+    window.addEventListener('pointerdown', onFirstInteraction);
+    window.addEventListener('keydown', onFirstInteraction);
+    return () => {
+      window.removeEventListener('pointerdown', onFirstInteraction);
+      window.removeEventListener('keydown', onFirstInteraction);
+    };
+  }, [unlockAudio]);
+
+  useEffect(() => {
+    if (!('serviceWorker' in navigator)) {
+      showToast('Service Worker tidak didukung browser ini.', 'info');
+      return;
+    }
+
+    navigator.serviceWorker.register('/sw.js').catch((error) => {
+      showToast(`Gagal mendaftarkan Service Worker: ${error.message}`, 'info');
+    });
+  }, [showToast]);
+
+  useEffect(() => {
+    const syncBookings = () => {
+      if (document.visibilityState === 'visible') void fetchBookings();
+    };
+
+    syncBookings();
+    const intervalId = window.setInterval(syncBookings, 15000);
+    document.addEventListener('visibilitychange', syncBookings);
+    window.addEventListener('focus', syncBookings);
+
+    return () => {
+      window.clearInterval(intervalId);
+      document.removeEventListener('visibilitychange', syncBookings);
+      window.removeEventListener('focus', syncBookings);
+    };
+  }, [fetchBookings]);
+
+  const showSystemNotification = useCallback(
+    async (title, body, tag, bookingCode = null) => {
+      if (typeof window.Notification === 'undefined' || window.Notification.permission !== 'granted') {
+        return false;
+      }
+      if (!('serviceWorker' in navigator)) {
+        showToast('Service Worker tidak tersedia untuk notifikasi sistem.', 'info');
+        return false;
+      }
+
+      try {
+        const registration = await navigator.serviceWorker.ready;
+        await registration.showNotification(title, {
+          body,
+          icon: '/icon-192.png',
+          badge: '/icon-192.png',
+          tag,
+          renotify: true,
+          vibrate: [200, 100, 200],
+          data: { url: '/admin', bookingCode },
+        });
+        return true;
+      } catch (error) {
+        showToast(`Notifikasi sistem tidak dapat ditampilkan: ${error.message}`, 'info');
+        return false;
+      }
+    },
+    [showToast]
+  );
+
+  const requestNotificationPermission = useCallback(async () => {
+    if (typeof window.Notification === 'undefined') {
+      setNotificationPermission('unsupported');
+      showToast('Browser ini tidak mendukung notifikasi sistem.', 'info');
+      return false;
+    }
+
+    try {
+      const permission = await window.Notification.requestPermission();
+      setNotificationPermission(permission);
+      if (permission !== 'granted') {
+        if (permission === 'denied') {
+          showToast('Izin notifikasi diblokir. Ubah izin situs melalui pengaturan browser.', 'info');
+        }
+        return false;
+      }
+      return true;
+    } catch (error) {
+      showToast(`Gagal meminta izin notifikasi: ${error.message}`, 'info');
+      return false;
+    }
+  }, [showToast]);
+
+  const enableNotifications = useCallback(async () => {
+    const granted = await requestNotificationPermission();
+    if (!granted) return;
+
+    const shown = await showSystemNotification(
+      'Notifikasi Real-Time Aktif',
+      'Hans Lash & Nails siap memberi tahu Anda tentang booking baru.',
+      'hans-admin-setup'
+    );
+    if (shown) showToast('Notifikasi real-time berhasil diaktifkan.');
+  }, [requestNotificationPermission, showSystemNotification, showToast]);
+
+  const testNotification = useCallback(async () => {
+    playSpaChime();
+    let granted = window.Notification?.permission === 'granted';
+    if (!granted && window.Notification?.permission === 'default') {
+      granted = await requestNotificationPermission();
+    }
+    if (!granted) {
+      if (window.Notification?.permission !== 'denied') {
+        showToast('Aktifkan izin notifikasi untuk menguji pop-up sistem.', 'info');
+      }
+      return;
+    }
+
+    const shown = await showSystemNotification(
+      'Tes Notifikasi',
+      'Bunyi dan notifikasi sistem Hans Lash & Nails berfungsi.',
+      `hans-admin-test-${Date.now()}`
+    );
+    if (shown) showToast('Tes notifikasi berhasil dikirim.');
+  }, [playSpaChime, requestNotificationPermission, showSystemNotification, showToast]);
+
   useEffect(() => {
     if (!bookingAlert || lastHandledAlertIdRef.current === bookingAlert.id) return;
     lastHandledAlertIdRef.current = bookingAlert.id;
 
     if (soundEnabled) playSpaChime();
 
-    if (typeof window.Notification !== 'undefined' && window.Notification.permission === 'granted') {
-      try {
-        const nativeNotification = new window.Notification(bookingAlert.title, {
-          body: bookingAlert.message,
-          tag: `booking-${bookingAlert.bookingCode}`,
-        });
-        nativeNotification.onclick = () => {
-          window.focus();
-          const unreadNotification = notificationsRef.current.find(
-            (notification) =>
-              notification.bookingCode === bookingAlert.bookingCode && !notification.read
-          );
-          if (unreadNotification) markNotificationRead(unreadNotification.id);
-          openReservationDetail(bookingAlert.bookingCode);
-          nativeNotification.close();
-        };
-      } catch (error) {
-        showToast(`Notifikasi browser tidak dapat ditampilkan: ${error.message}`, 'info');
-      }
+    if (window.Notification?.permission === 'granted') {
+      void showSystemNotification(
+        bookingAlert.title,
+        bookingAlert.message,
+        bookingAlert.bookingCode,
+        bookingAlert.bookingCode
+      );
     }
   }, [
     bookingAlert,
-    markNotificationRead,
-    openReservationDetail,
     playSpaChime,
-    showToast,
+    showSystemNotification,
     soundEnabled,
   ]);
 
@@ -182,6 +325,7 @@ export function AdminPortal() {
       bookingAlert={bookingAlert?.id === dismissedAlertId ? null : bookingAlert}
       soundEnabled={soundEnabled}
       onToggleSound={() => setSoundEnabled((enabled) => !enabled)}
+      onTestNotification={testNotification}
       onDismissAlert={() => setDismissedAlertId(bookingAlert?.id || null)}
     >
       <AnimatePresence mode="wait">
@@ -203,6 +347,8 @@ export function AdminPortal() {
                 handleTabChange('reservasi');
               }}
               onSelectReservation={openReservationDetail}
+              notificationPermission={notificationPermission}
+              onEnableNotifications={enableNotifications}
             />
           </motion.div>
         )}

@@ -47,6 +47,7 @@ function WalkInBookingView({ onBack }) {
   const [designPreview, setDesignPreview] = useState(null);
   const [notes, setNotes] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
+  const [slotLoadError, setSlotLoadError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const fileRef = useRef(null);
 
@@ -54,8 +55,18 @@ function WalkInBookingView({ onBack }) {
     let mounted = true;
     async function load() {
       if (!date) return;
-      const rows = await fetchBookedSlotsForDate(date);
-      if (mounted) setBookedSlotsForDate(rows);
+      try {
+        const rows = await fetchBookedSlotsForDate(date);
+        if (mounted) {
+          setBookedSlotsForDate(rows);
+          setSlotLoadError('');
+        }
+      } catch (error) {
+        if (mounted) {
+          setBookedSlotsForDate([]);
+          setSlotLoadError(error?.message || 'Gagal memuat slot booking.');
+        }
+      }
     }
     load();
     return () => {
@@ -292,6 +303,11 @@ function WalkInBookingView({ onBack }) {
               Sudah Terisi
             </span>
           </div>
+          {slotLoadError && (
+            <p className="mb-2 text-[12px] text-red-700" role="alert">
+              {slotLoadError}
+            </p>
+          )}
 
           <div className="tactile-pink-card rounded-2xl p-3.5 grid grid-cols-2 gap-2.5">
             {slots.map((slot) => {

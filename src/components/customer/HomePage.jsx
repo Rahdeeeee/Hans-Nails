@@ -5,6 +5,7 @@ import { BrandLogo } from '../common/BrandLogo';
 import { AssetImage } from '../common/AssetImage';
 import { useSalon } from '../../context/SalonContext';
 import { ASSET_IMAGES } from '../../data/initialData';
+import { getLastBookingCode } from '../../utils/publicBookingAccess';
 
 const reveal = {
   hidden: { opacity: 0, y: 16 },
@@ -14,7 +15,7 @@ const reveal = {
 export function HomePage({ onSelectCategory, onCheckLastBooking }) {
   const { adminProfile, isSupabaseConfigured, dbError } = useSalon();
   const reduceMotion = useReducedMotion();
-  const [lastBookingCode] = useState(() => window.localStorage.getItem('last_booking_code'));
+  const [lastBookingCode] = useState(getLastBookingCode);
   const categories = [
     {
       name: 'Eyelash',

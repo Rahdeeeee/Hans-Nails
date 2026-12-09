@@ -27,7 +27,7 @@ import {
 } from '../../utils/formatters';
 
 export function BookingFormPage({ treatment, onBack, onSuccess }) {
-  const { closedDates, fetchBookedSlotsForDate, createReservation } = useSalon();
+  const { closedDates, fetchBookedSlotsForDate, createCustomerBooking } = useSalon();
   const reduceMotion = useReducedMotion();
   const today = useMemo(() => getTodayISO(), []);
   const slots = useMemo(() => getSlotsForCategory(treatment.category), [treatment.category]);
@@ -90,10 +90,16 @@ export function BookingFormPage({ treatment, onBack, onSuccess }) {
         return;
       }
       setLoadingSlots(true);
-      const rows = await fetchBookedSlotsForDate(date);
-      if (active) {
-        setBookedSlotsForDate(rows);
-        setLoadingSlots(false);
+      try {
+        const rows = await fetchBookedSlotsForDate(date);
+        if (active) setBookedSlotsForDate(rows);
+      } catch (error) {
+        if (active) {
+          setBookedSlotsForDate([]);
+          setErrorMsg(error?.message || 'Gagal memuat slot booking.');
+        }
+      } finally {
+        if (active) setLoadingSlots(false);
       }
     }
     loadSlots();
@@ -142,15 +148,16 @@ export function BookingFormPage({ treatment, onBack, onSuccess }) {
       setErrorMsg('Nama lengkap wajib diisi minimal 2 karakter.');
       return;
     }
+    if (!phone.trim()) {
+      setErrorMsg('Nomor WhatsApp wajib diisi.');
+      return;
+    }
     if (!date || date < today) {
       setErrorMsg('Pilih tanggal booking yang valid (tidak boleh tanggal lewat).');
       return;
     }
     if (closedDateSet.has(date)) {
-      const closedDate = closedDates.find((item) => item.date === date);
-      setErrorMsg(
-        `Maaf, tanggal ${formatIndonesianDateFull(date)} tutup${closedDate?.reason ? `: ${closedDate.reason}` : ''}. Silakan pilih tanggal lain.`
-      );
+      setErrorMsg('Tanggal tutup / libur. Silakan pilih tanggal lain.');
       return;
     }
     if (!selectedSlot) {
@@ -167,7 +174,7 @@ export function BookingFormPage({ treatment, onBack, onSuccess }) {
     setIsSubmitting(true);
 
     try {
-      const created = await createReservation({
+      const created = await createCustomerBooking({
         customerName: customerName.trim(),
         phone: phone.trim(),
         category: treatment.category,
@@ -180,8 +187,6 @@ export function BookingFormPage({ treatment, onBack, onSuccess }) {
         durationLabel: treatment.durationLabel?.replace('± ', '') || '1,5 jam',
         designFile,
         notes,
-        source: 'online',
-        status: 'Menunggu Konfirmasi Harga',
       });
 
       try {
@@ -294,14 +299,17 @@ export function BookingFormPage({ treatment, onBack, onSuccess }) {
           />
         </div>
 
-        {/* No WhatsApp (Opsional) */}
+        {/* Nomor WhatsApp */}
         <div>
           <label className="flex items-center gap-2 text-[13.5px] font-semibold text-[#2D1820] mb-1.5">
             <Phone className="w-4 h-4 text-[#882D49]" />
-            <span>Nomor WhatsApp (Opsional)</span>
+            <span>
+              Nomor WhatsApp <span className="text-[#E9407A]">*</span>
+            </span>
           </label>
           <input
             type="tel"
+            required
             value={phone}
             onChange={(e) => setPhone(e.target.value)}
             placeholder="Contoh: 08xxxxxxxxxx"
@@ -326,11 +334,11 @@ export function BookingFormPage({ treatment, onBack, onSuccess }) {
           />
           {upcomingClosedDates.length > 0 && (
             <div className="mt-2 rounded-xl border border-rose-100 bg-rose-50/80 px-3 py-2.5 text-[11px] text-rose-800">
-              <p className="font-bold">Tanggal salon tutup</p>
+              <p className="font-bold">Tanggal tutup / libur</p>
               <ul className="mt-1 space-y-0.5">
                 {upcomingClosedDates.map((closedDate) => (
                   <li key={closedDate.date}>
-                    {formatIndonesianDateFull(closedDate.date)} — {closedDate.reason}
+                    {formatIndonesianDateFull(closedDate.date)}
                   </li>
                 ))}
               </ul>

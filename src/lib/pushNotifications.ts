@@ -94,15 +94,15 @@ export async function subscribeAdminPush(): Promise<void> {
   }
 
   const {
-    data: { user },
-    error: userError,
-  } = await supabase.auth.getUser();
-  if (userError) throw userError;
-  if (!user) throw new Error('Sesi admin tidak ditemukan. Silakan masuk kembali.');
+    data: { session },
+    error: sessionError,
+  } = await supabase.auth.getSession();
+  if (sessionError) throw sessionError;
+  if (!session?.user) throw new Error('Sesi admin tidak ditemukan. Silakan masuk kembali.');
 
   const { error } = await supabase.from('admin_push_subscriptions').upsert(
     {
-      user_id: user.id,
+      user_id: session.user.id,
       endpoint: subscription.endpoint,
       p256dh,
       auth,

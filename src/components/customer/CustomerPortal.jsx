@@ -7,12 +7,14 @@ import {
   useNavigate,
   useOutletContext,
   useParams,
+  useSearchParams,
 } from 'react-router-dom';
 import { HomePage } from './HomePage';
 import { TreatmentSelectionPage } from './TreatmentSelectionPage';
 import { BookingFormPage } from './BookingFormPage';
 import { BookingStatusPage } from './BookingStatusPage';
 import { useSalon } from '../../context/SalonContext';
+import { getStoredPublicToken, storeLastBookingAccess } from '../../utils/publicBookingAccess';
 
 export function CustomerPortal() {
   const location = useLocation();
@@ -104,15 +106,19 @@ export function CustomerBookingRoute() {
       onBack={() => navigate(`/treatment/${treatment.category.toLowerCase()}`)}
       onSuccess={(createdBooking) => {
         try {
-          window.localStorage.setItem('last_booking_code', createdBooking.bookingCode);
+          storeLastBookingAccess(createdBooking.bookingCode, createdBooking.publicToken);
         } catch (error) {
-          console.error('Gagal menyimpan kode booking terakhir ke localStorage.', error);
+          console.error('Gagal menyimpan akses booking ke localStorage.', error);
           showToast(
-            'Booking berhasil, tetapi kode status tidak dapat disimpan di browser ini.',
+            'Booking berhasil, tetapi akses status tidak dapat disimpan. Simpan tautan booking ini.',
             'info'
           );
         }
-        navigate(`/booking/${encodeURIComponent(createdBooking.bookingCode)}`);
+        navigate(
+          `/booking/${encodeURIComponent(createdBooking.bookingCode)}?token=${encodeURIComponent(
+            createdBooking.publicToken
+          )}`
+        );
       }}
     />
   );
@@ -121,6 +127,9 @@ export function CustomerBookingRoute() {
 export function CustomerBookingStatusRoute() {
   const navigate = useNavigate();
   const { bookingCode = '' } = useParams();
+  const [searchParams] = useSearchParams();
+  const publicToken =
+    searchParams.get('token') || getStoredPublicToken(bookingCode);
 
   if (!/^[A-Za-z0-9-]+$/.test(bookingCode)) {
     return <Navigate to="/" replace />;
@@ -129,6 +138,7 @@ export function CustomerBookingStatusRoute() {
   return (
     <BookingStatusPage
       bookingCode={bookingCode}
+      publicToken={publicToken}
       onBackHome={() => navigate('/')}
     />
   );

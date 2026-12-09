@@ -114,10 +114,10 @@ function AppRoutes() {
 
 export default function App() {
   return (
-    <SalonProvider>
-      <BrowserRouter>
+    <BrowserRouter>
+      <SalonProvider>
         <AppRoutes />
-      </BrowserRouter>
-    </SalonProvider>
+      </SalonProvider>
+    </BrowserRouter>
   );
 }

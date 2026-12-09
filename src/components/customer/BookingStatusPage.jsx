@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import {
   AlertCircle,
@@ -42,7 +42,7 @@ function mapBooking(row) {
   };
 }
 
-export function BookingStatusPage({ bookingCode, onBackHome }) {
+export function BookingStatusPage({ bookingCode, publicToken, onBackHome }) {
   const { closedDates, fetchBookedSlotsForDate, rescheduleRejectedBooking } = useSalon();
   const reduceMotion = useReducedMotion();
   const [booking, setBooking] = useState(null);
@@ -55,7 +55,6 @@ export function BookingStatusPage({ bookingCode, onBackHome }) {
   const [loadingSlots, setLoadingSlots] = useState(false);
   const [isRescheduling, setIsRescheduling] = useState(false);
   const [rescheduleError, setRescheduleError] = useState('');
-  const realtimeUpdated = useRef(false);
   const today = useMemo(() => getTodayISO(), []);
   const closedDateSet = useMemo(
     () => new Set(closedDates.map((closedDate) => closedDate.date)),
@@ -68,7 +67,7 @@ export function BookingStatusPage({ bookingCode, onBackHome }) {
 
   useEffect(() => {
     let active = true;
-    realtimeUpdated.current = false;
+    let latestRequestId = 0;
 
     if (!isSupabaseConfigured || !supabase) {
       setError('Koneksi Supabase belum tersedia. Silakan coba lagi nanti.');
@@ -82,76 +81,60 @@ export function BookingStatusPage({ bookingCode, onBackHome }) {
       return undefined;
     }
 
+    if (!publicToken) {
+      setError('Token akses booking tidak ditemukan. Gunakan tautan status booking lengkap.');
+      setLoading(false);
+      return undefined;
+    }
+
     setLoading(true);
     setError('');
-
-    let latestRequestId = 0;
-    const channel = supabase
-      .channel(`booking-status-${bookingCode}`)
-      .on(
-        'postgres_changes',
-        {
-          event: 'UPDATE',
-          schema: 'public',
-          table: 'bookings',
-          filter: `booking_code=eq.${bookingCode}`,
-        },
-        (payload) => {
-          if (!active || !payload.new) return;
-          realtimeUpdated.current = true;
-          setBooking(mapBooking(payload.new));
-        }
-      );
 
     async function loadBooking(showLoading = false) {
       const requestId = ++latestRequestId;
       if (showLoading && active) setLoading(true);
       try {
-        const { data, error: queryError } = await supabase
-          .from('bookings')
-          .select(
-            'id, booking_code, customer_name, category, treatment_name, booking_date, start_time, end_time, duration_minutes, base_price, final_price, status, admin_notes, rejection_reason'
-          )
-          .eq('booking_code', bookingCode)
-          .maybeSingle();
+        const { data, error: queryError } = await supabase.rpc('get_booking_status', {
+          p_booking_code: bookingCode,
+          p_token: publicToken,
+        });
 
         if (queryError) throw queryError;
         if (!active) return;
-        if (requestId === latestRequestId && !realtimeUpdated.current) {
-          setBooking(data ? mapBooking(data) : null);
+        if (requestId !== latestRequestId) return;
+
+        const row = Array.isArray(data) ? data[0] : data;
+        if (!row) {
+          setBooking(null);
+          setError('Booking tidak ditemukan atau token akses tidak valid.');
+          return;
         }
+
+        setBooking(mapBooking(row));
+        setError('');
       } catch (loadError) {
         if (active && requestId === latestRequestId) {
-          const message = String(loadError?.message || '');
-          setError(
-            /column bookings\.(admin_notes|rejection_reason|end_time) does not exist/i.test(message)
-              ? 'Database Supabase belum diperbarui. Jalankan migration terbaru di folder supabase/migrations.'
-              : message || 'Gagal memuat status booking.'
-          );
+          setError(loadError?.message || 'Gagal memuat status booking.');
         }
       } finally {
         if (active && requestId === latestRequestId) setLoading(false);
       }
     }
 
-    channel.subscribe((status) => {
-      if (!active) return;
-      if (status === 'SUBSCRIBED') {
-        realtimeUpdated.current = false;
-        setError('');
-        loadBooking();
-      } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
-        setError('Koneksi status realtime terputus. Muat ulang halaman untuk mencoba kembali.');
-      }
-    });
+    const refreshWhenVisible = () => {
+      if (document.visibilityState === 'visible') void loadBooking();
+    };
 
-    loadBooking(true);
+    void loadBooking(true);
+    const intervalId = window.setInterval(refreshWhenVisible, 15000);
+    document.addEventListener('visibilitychange', refreshWhenVisible);
 
     return () => {
       active = false;
-      supabase.removeChannel(channel);
+      window.clearInterval(intervalId);
+      document.removeEventListener('visibilitychange', refreshWhenVisible);
     };
-  }, [bookingCode]);
+  }, [bookingCode, publicToken]);
 
   useEffect(() => {
     let active = true;
@@ -163,10 +146,16 @@ export function BookingStatusPage({ bookingCode, onBackHome }) {
       }
 
       setLoadingSlots(true);
-      const rows = await fetchBookedSlotsForDate(rescheduleDate);
-      if (active) {
-        setBookedSlotsForDate(rows);
-        setLoadingSlots(false);
+      try {
+        const rows = await fetchBookedSlotsForDate(rescheduleDate);
+        if (active) setBookedSlotsForDate(rows);
+      } catch (error) {
+        if (active) {
+          setBookedSlotsForDate([]);
+          setRescheduleError(error?.message || 'Gagal memuat slot booking.');
+        }
+      } finally {
+        if (active) setLoadingSlots(false);
       }
     }
 
@@ -211,7 +200,7 @@ export function BookingStatusPage({ bookingCode, onBackHome }) {
       return;
     }
     if (closedDateSet.has(rescheduleDate)) {
-      setRescheduleError('Tanggal tersebut tutup. Silakan pilih tanggal lain.');
+      setRescheduleError('Tanggal tutup / libur. Silakan pilih tanggal lain.');
       return;
     }
     if (!rescheduleStartTime) {
@@ -234,12 +223,21 @@ export function BookingStatusPage({ bookingCode, onBackHome }) {
     setRescheduleError('');
     setIsRescheduling(true);
     try {
-      const updatedBooking = await rescheduleRejectedBooking(
+      await rescheduleRejectedBooking(
         booking.bookingCode,
+        publicToken,
         rescheduleDate,
         rescheduleStartTime
       );
-      setBooking(updatedBooking);
+      setBooking((current) => ({
+        ...current,
+        date: rescheduleDate,
+        startTime: rescheduleStartTime,
+        status: 'Menunggu Konfirmasi Harga',
+        finalPrice: null,
+        rejectionReason: '',
+        adminNotes: '',
+      }));
       setIsRescheduleOpen(false);
     } catch (requestError) {
       setRescheduleError(requestError?.message || 'Gagal mengajukan jadwal baru.');

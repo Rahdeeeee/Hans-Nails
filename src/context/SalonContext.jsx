@@ -7,6 +7,7 @@ import React, {
   useRef,
   useState,
 } from 'react';
+import { useLocation } from 'react-router-dom';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { ADMIN_WHATSAPP_NUMBER } from '../config/constants';
 import {
@@ -107,6 +108,16 @@ function mapSettingsFromDb(row) {
   };
 }
 
+function mapPublicSettingsFromDb(row) {
+  const settings = Array.isArray(row) ? row[0] : row;
+  return {
+    salonName: settings?.salon_name || INITIAL_ADMIN_PROFILE.salonName,
+    salonTagline: settings?.salon_tagline || INITIAL_ADMIN_PROFILE.salonTagline,
+    promoText: settings?.promo_text || INITIAL_ADMIN_PROFILE.promoText,
+    isPromoActive: settings?.is_promo_active !== false,
+  };
+}
+
 function mapNotificationFromDb(row) {
   const isReschedule = String(row.title || '').startsWith('Jadwal Baru Diajukan ');
   const bookingCode = row.booking_code || null;
@@ -133,6 +144,7 @@ function mapNotificationFromDb(row) {
 }
 
 export function SalonProvider({ children }) {
+  const location = useLocation();
   const [treatments, setTreatments] = useState([]);
   const [reservations, setReservations] = useState([]);
   const [staff, setStaff] = useState([]);
@@ -147,6 +159,7 @@ export function SalonProvider({ children }) {
   const [todayAssignments] = useState(INITIAL_TODAY_ASSIGNMENTS);
 
   const [session, setSession] = useState(null);
+  const isAdminContext = location.pathname.startsWith('/admin') && Boolean(session?.user);
   const [authLoading, setAuthLoading] = useState(isSupabaseConfigured);
   const [loadingData, setLoadingData] = useState(isSupabaseConfigured);
   const [dbError, setDbError] = useState(null);
@@ -213,7 +226,7 @@ export function SalonProvider({ children }) {
   }, []);
 
   const fetchBookings = useCallback(async () => {
-    if (!isSupabaseConfigured || !supabase) return false;
+    if (!isSupabaseConfigured || !supabase || !isAdminContext) return false;
 
     const fetchSequence = ++bookingFetchSequenceRef.current;
     const eventRevision = bookingEventRevisionRef.current;
@@ -273,7 +286,7 @@ export function SalonProvider({ children }) {
       }
       return false;
     }
-  }, [triggerNewBookingAlert]);
+  }, [isAdminContext, triggerNewBookingAlert]);
 
   // 1. Auth Session Listener
   useEffect(() => {
@@ -316,6 +329,50 @@ export function SalonProvider({ children }) {
     const eventRevision = bookingEventRevisionRef.current;
 
     try {
+      if (!isAdminContext) {
+        setTreatments([]);
+        setAdminProfile({ ...INITIAL_ADMIN_PROFILE, isPromoActive: true });
+        setReservations([]);
+        reservationsRef.current = [];
+        setStaff([]);
+        setSchedules([]);
+        setClosedDates([]);
+        setNotifications([]);
+
+        const [trtRes, settingsRes, closedRes] = await Promise.all([
+          supabase
+            .from('treatments')
+            .select('*')
+            .eq('is_active', true)
+            .order('created_at', { ascending: true }),
+          supabase.rpc('get_public_settings'),
+          supabase.rpc('get_closed_dates'),
+        ]);
+
+        if (trtRes.error) throw trtRes.error;
+        if (settingsRes.error) throw settingsRes.error;
+        if (closedRes.error) throw closedRes.error;
+        if (
+          fetchSequence !== bookingFetchSequenceRef.current ||
+          eventRevision !== bookingEventRevisionRef.current
+        ) {
+          return;
+        }
+
+        setTreatments((trtRes.data || []).map(mapTreatmentFromDb));
+        setAdminProfile({
+          ...INITIAL_ADMIN_PROFILE,
+          ...mapPublicSettingsFromDb(settingsRes.data),
+        });
+        setClosedDates(
+          (closedRes.data || []).map((row) => ({
+            date: row.closed_date,
+            reason: '',
+          }))
+        );
+        return;
+      }
+
       const [trtRes, setRes, bookRes, stfRes, schRes, closedRes, notifRes] = await Promise.all([
         supabase.from('treatments').select('*').order('created_at', { ascending: true }),
         supabase.from('salon_settings').select('*').eq('id', 1).maybeSingle(),
@@ -369,10 +426,10 @@ export function SalonProvider({ children }) {
     } finally {
       setLoadingData(false);
     }
-  }, []);
+  }, [isAdminContext]);
 
   const refreshNotifications = useCallback(async () => {
-    if (!isSupabaseConfigured || !supabase) return;
+    if (!isSupabaseConfigured || !supabase || !isAdminContext) return;
 
     try {
       const { data, error } = await supabase
@@ -398,7 +455,7 @@ export function SalonProvider({ children }) {
     } catch (error) {
       setDbError(`Gagal menyinkronkan notifikasi: ${error?.message || 'Koneksi tidak tersedia.'}`);
     }
-  }, []);
+  }, [isAdminContext]);
 
   useEffect(() => {
     refreshAllData();
@@ -406,7 +463,10 @@ export function SalonProvider({ children }) {
 
   // 3. Realtime Subscription for `bookings`
   useEffect(() => {
-    if (!isSupabaseConfigured || !supabase) return;
+    if (!isSupabaseConfigured || !supabase || !isAdminContext) {
+      setBookingRealtimeStatus('CLOSED');
+      return;
+    }
 
     setBookingRealtimeStatus('CONNECTING');
     const channel = supabase
@@ -509,23 +569,25 @@ export function SalonProvider({ children }) {
       supabase.removeChannel(channel);
       setBookingRealtimeStatus('CLOSED');
     };
-  }, [fetchBookings, refreshAllData, refreshNotifications, triggerNewBookingAlert]);
+  }, [fetchBookings, isAdminContext, refreshAllData, refreshNotifications, triggerNewBookingAlert]);
 
-  // Query occupied slots directly from Supabase for a selected booking_date
+  // Public pages use the sanitized RPC; authenticated Admin views retain table access.
   const fetchBookedSlotsForDate = useCallback(async (bookingDate) => {
     if (!isSupabaseConfigured || !supabase || !bookingDate) return [];
-    const { data, error } = await supabase
-      .from('bookings')
-      .select('id, start_time, category, status')
-      .eq('booking_date', bookingDate)
-      .neq('status', 'Dibatalkan')
-      .neq('status', 'Ditolak');
+    const result = isAdminContext
+      ? await supabase
+          .from('bookings')
+          .select('id, start_time, category, status')
+          .eq('booking_date', bookingDate)
+          .neq('status', 'Dibatalkan')
+          .neq('status', 'Ditolak')
+      : await supabase.rpc('get_booked_slots', { p_date: bookingDate });
 
-    if (error) {
-      return [];
+    if (result.error) {
+      throw new Error(`Gagal memuat slot booking: ${result.error.message}`);
     }
-    return data || [];
-  }, []);
+    return result.data || [];
+  }, [isAdminContext]);
 
   const isSlotBooked = useCallback(
     (date, startTime, category, excludeId = null) => {
@@ -550,9 +612,15 @@ export function SalonProvider({ children }) {
       throw new Error('Supabase belum dikonfigurasi.');
     }
 
-    const ext = file.name.split('.').pop()?.toLowerCase() || 'png';
-    const fileName = `design-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
-    const filePath = `references/${fileName}`;
+    const ext =
+      file.type === 'image/png'
+        ? 'png'
+        : file.type === 'image/jpeg' || file.type === 'image/jpg'
+          ? 'jpg'
+          : null;
+    if (!ext) throw new Error('Format gambar harus JPG, JPEG, atau PNG.');
+
+    const filePath = `references/${crypto.randomUUID()}.${ext}`;
 
     const { error: uploadError } = await supabase.storage
       .from('booking-designs')
@@ -568,6 +636,55 @@ export function SalonProvider({ children }) {
     const { data: urlData } = supabase.storage.from('booking-designs').getPublicUrl(filePath);
     return urlData?.publicUrl || null;
   }, []);
+
+  const createCustomerBooking = useCallback(
+    async (payload) => {
+      if (!isSupabaseConfigured || !supabase) {
+        throw new Error('Konfigurasi Supabase belum tersedia (.env).');
+      }
+      if (!payload.phone?.trim()) {
+        throw new Error('Nomor WhatsApp wajib diisi.');
+      }
+      if (closedDates.some((closedDate) => closedDate.date === payload.date)) {
+        throw new Error('Tanggal tutup / libur. Silakan pilih tanggal lain.');
+      }
+
+      let designImageUrl = payload.designImageUrl || null;
+      if (payload.designFile) {
+        designImageUrl = await uploadDesignImage(payload.designFile);
+      }
+
+      const treatmentIds = Array.isArray(payload.treatmentIds)
+        ? payload.treatmentIds
+        : [payload.treatmentId].filter(Boolean);
+      if (treatmentIds.length === 0) {
+        throw new Error('Pilih minimal satu treatment.');
+      }
+
+      const { data, error } = await supabase.rpc('create_booking', {
+        p_customer_name: payload.customerName.trim(),
+        p_customer_phone: payload.phone.trim(),
+        p_treatment_ids: treatmentIds,
+        p_booking_date: payload.date,
+        p_start_time: payload.startTime,
+        p_design_image_url: designImageUrl,
+        p_notes: payload.notes?.trim() || '',
+      });
+
+      if (error) throw new Error(`Gagal membuat booking: ${error.message}`);
+
+      const result = Array.isArray(data) ? data[0] : data;
+      if (!result?.code || !result?.token) {
+        throw new Error('Respons booking tidak berisi kode dan token akses.');
+      }
+
+      return {
+        bookingCode: String(result.code),
+        publicToken: String(result.token),
+      };
+    },
+    [closedDates, uploadDesignImage]
+  );
 
   // Generate next sequential booking_code (e.g., RVS-057)
   const getNextBookingCode = useCallback(async () => {
@@ -805,29 +922,26 @@ export function SalonProvider({ children }) {
   );
 
   const rescheduleRejectedBooking = useCallback(
-    async (bookingCode, date, startTime) => {
+    async (bookingCode, token, date, startTime) => {
       if (!isSupabaseConfigured || !supabase) {
         throw new Error('Supabase belum dikonfigurasi.');
       }
+      if (!token) throw new Error('Token akses booking tidak ditemukan.');
       if (closedDates.some((closedDate) => closedDate.date === date)) {
-        throw new Error('Tanggal tersebut tutup. Silakan pilih tanggal lain.');
+        throw new Error('Tanggal tutup / libur. Silakan pilih tanggal lain.');
       }
 
-      const { data, error } = await supabase.rpc('reschedule_rejected_booking', {
+      const { data, error } = await supabase.rpc('reschedule_booking', {
         p_booking_code: bookingCode,
+        p_token: token,
         p_booking_date: date,
         p_start_time: startTime,
       });
 
       if (error) throw new Error(`Gagal mengajukan jadwal baru: ${error.message}`);
 
-      const row = Array.isArray(data) ? data[0] : data;
-      if (!row) throw new Error('Booking tidak ditemukan atau statusnya tidak lagi ditolak.');
-
-      const mapped = mapBookingFromDb(row);
-      setReservations((prev) => prev.map((reservation) => (reservation.id === mapped.id ? mapped : reservation)));
-      showToast(`Jadwal baru booking ${mapped.bookingCode} berhasil diajukan`);
-      return mapped;
+      showToast(`Jadwal baru booking ${bookingCode} berhasil diajukan`);
+      return data;
     },
     [closedDates, showToast]
   );
@@ -1201,6 +1315,7 @@ export function SalonProvider({ children }) {
     fetchBookings,
     fetchBookedSlotsForDate,
     isSlotBooked,
+    createCustomerBooking,
     createReservation,
     updateReservation,
     updateReservationStatus,

@@ -10,12 +10,12 @@ import {
   Layers,
   Menu,
   MoreHorizontal,
-  Sparkles,
   User,
+  Volume2,
+  VolumeX,
   X,
 } from 'lucide-react';
 import { BrandLogo } from '../common/BrandLogo';
-import { SilkBottomWave } from '../common/SilkWaves';
 import { useSalon } from '../../context/SalonContext';
 
 const NAV_TABS = [
@@ -26,6 +26,21 @@ const NAV_TABS = [
   { id: 'lainnya', label: 'Lainnya', Icon: MoreHorizontal },
 ];
 
+function formatRelativeTime(createdAt, fallback) {
+  if (!createdAt) return fallback || 'Baru saja';
+
+  const timestamp = new Date(createdAt).getTime();
+  if (!Number.isFinite(timestamp)) return fallback || 'Baru saja';
+  const elapsedMs = Math.max(0, Date.now() - timestamp);
+  const elapsedMinutes = Math.floor(elapsedMs / 60000);
+  if (elapsedMinutes < 1) return 'Baru saja';
+  if (elapsedMinutes < 60) return `${elapsedMinutes} menit lalu`;
+
+  const elapsedHours = Math.floor(elapsedMinutes / 60);
+  if (elapsedHours < 24) return `${elapsedHours} jam lalu`;
+  return `${Math.floor(elapsedHours / 24)} hari lalu`;
+}
+
 export function AdminLayout({
   activeTab,
   onTabChange,
@@ -33,18 +48,62 @@ export function AdminLayout({
   onBack,
   onOpenProfile,
   onOpenReservation,
-  onSwitchCustomer,
+  bookingAlert,
+  soundEnabled,
+  onToggleSound,
+  onDismissAlert,
   children,
 }) {
-  const { notifications, unreadCount, markNotificationRead, markAllNotificationsRead, metrics } =
-    useSalon();
+  const {
+    notifications,
+    unreadCount,
+    markNotificationRead,
+    markAllNotificationsRead,
+    metrics,
+  } = useSalon();
   const [notifOpen, setNotifOpen] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
 
   return (
-    <div className="relative min-h-screen bg-[#FDF2F5] flex flex-col pb-20">
+    <div className="admin-surface relative flex min-h-screen flex-col pb-20 lg:pb-0">
+      <aside className="hidden lg:fixed lg:inset-y-0 lg:left-0 lg:z-40 lg:flex lg:w-64 lg:flex-col lg:border-r lg:border-[#F4D0DC] lg:bg-white/90 lg:px-5 lg:py-6 lg:backdrop-blur-md">
+        <BrandLogo align="left" size="md" />
+
+        <nav aria-label="Navigasi Admin" className="mt-8 space-y-1.5">
+          {NAV_TABS.map(({ id, label, Icon }) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => onTabChange(id)}
+              className={`flex w-full items-center gap-3 rounded-xl px-3.5 py-3 text-left text-sm font-semibold transition-colors ${
+                activeTab === id
+                  ? 'bg-[#FCE4EC] text-[#882D49]'
+                  : 'text-[#685B5D] hover:bg-[#FFF8FA] hover:text-[#882D49]'
+              }`}
+            >
+              <Icon className="h-4 w-4 shrink-0" />
+              <span>{label}</span>
+            </button>
+          ))}
+        </nav>
+
+        <div className="mt-auto rounded-2xl border border-[#F4D0DC] bg-[#FFF8FA] p-3.5">
+          <p className="text-[11px] font-semibold uppercase tracking-wide text-[#685B5D]">
+            Ringkasan Studio
+          </p>
+          <div className="mt-2 flex items-center justify-between text-xs">
+            <span className="text-[#685B5D]">Menunggu</span>
+            <span className="font-bold text-[#882D49]">{metrics.menunggu}</span>
+          </div>
+          <div className="mt-1 flex items-center justify-between text-xs">
+            <span className="text-[#685B5D]">Dikonfirmasi</span>
+            <span className="font-bold text-[#1D6C2F]">{metrics.dikonfirmasi}</span>
+          </div>
+        </div>
+      </aside>
+
       {/* Sticky Top App Bar */}
-      <header className="sticky top-0 z-30 bg-[#FDF2F5]/95 backdrop-blur-md px-4 py-2.5 flex items-center justify-between border-b border-[#F3C6D3]/70">
+      <header className="sticky top-0 z-30 flex items-center justify-between border-b border-[#F4D0DC] bg-white/95 px-4 py-2.5 backdrop-blur-md sm:px-7 lg:fixed lg:left-64 lg:right-0 lg:top-0 lg:h-16 lg:px-8 lg:pr-44">
         {canGoBack ? (
           <motion.button
             type="button"
@@ -61,7 +120,7 @@ export function AdminLayout({
             whileTap={{ scale: 0.92 }}
             onClick={() => setDrawerOpen(true)}
             aria-label="Menu Admin"
-            className="w-9 h-9 rounded-full flex items-center justify-center text-[#882D49] hover:bg-[#FCE4EC] cursor-pointer"
+            className="w-9 h-9 rounded-full flex items-center justify-center text-[#882D49] hover:bg-[#FCE4EC] cursor-pointer lg:hidden"
           >
             <Menu className="w-5 h-5" />
           </motion.button>
@@ -79,8 +138,8 @@ export function AdminLayout({
           >
             <Bell className="w-5 h-5 fill-[#882D49]/15" />
             {unreadCount > 0 && (
-              <span className="absolute top-1 right-1 min-w-[16px] h-4 px-1 rounded-full bg-[#E9407A] text-white text-[10px] font-bold flex items-center justify-center shadow">
-                {unreadCount}
+              <span className="absolute -right-1 -top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#E9407A] px-1 text-[10px] font-bold text-white shadow">
+                {unreadCount > 99 ? '99+' : unreadCount}
               </span>
             )}
           </motion.button>
@@ -102,11 +161,11 @@ export function AdminLayout({
                 initial={{ opacity: 0, y: -8, scale: 0.96 }}
                 animate={{ opacity: 1, y: 0, scale: 1 }}
                 exit={{ opacity: 0, y: -8, scale: 0.96 }}
-                className="absolute right-0 top-11 w-[296px] rounded-2xl tactile-card p-3 z-50"
+                className="absolute right-0 top-11 z-50 w-[min(360px,calc(100vw-24px))] rounded-2xl border border-[#F4D0DC] bg-white p-3 shadow-[0_16px_48px_rgba(87,35,53,0.18)]"
               >
-                <div className="flex items-center justify-between pb-2 border-b border-[#F3C6D3]">
+                <div className="flex items-center justify-between gap-2 border-b border-[#F3C6D3] pb-2">
                   <span className="font-serif-brand text-[14px] font-bold text-[#882D49]">
-                    Notifikasi
+                    Notifikasi Masuk
                   </span>
                   <div className="flex items-center gap-2">
                     {unreadCount > 0 && (
@@ -116,9 +175,18 @@ export function AdminLayout({
                         className="text-[11px] font-semibold text-[#882D49] hover:underline flex items-center gap-1 cursor-pointer"
                       >
                         <CheckCheck className="w-3.5 h-3.5" />
-                        Baca semua
+                        Tandai semua dibaca
                       </button>
                     )}
+                    <button
+                      type="button"
+                      onClick={onToggleSound}
+                      aria-label={soundEnabled ? 'Matikan suara notifikasi' : 'Aktifkan suara notifikasi'}
+                      title={soundEnabled ? 'Suara aktif' : 'Suara mati'}
+                      className="rounded-full p-1 text-[#882D49] hover:bg-[#FCE4EC]"
+                    >
+                      {soundEnabled ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
+                    </button>
                     <button
                       type="button"
                       onClick={() => setNotifOpen(false)}
@@ -160,7 +228,9 @@ export function AdminLayout({
                         <p className="mt-0.5 text-[11.5px] text-[#5C3A45] leading-snug">
                           {n.message}
                         </p>
-                        <p className="mt-1 text-[10px] text-[#8E6573]">{n.timeLabel}</p>
+                        <p className="mt-1 text-[10px] text-[#8E6573]">
+                          {formatRelativeTime(n.createdAt, n.timeLabel)}
+                        </p>
                       </button>
                     ))
                   )}
@@ -171,15 +241,64 @@ export function AdminLayout({
         </div>
       </header>
 
-      {/* Main Content */}
-      <main className="relative z-10 flex-1">{children}</main>
+      <AnimatePresence>
+        {bookingAlert && (
+          <motion.div
+            role="status"
+            aria-live="polite"
+            initial={{ opacity: 0, y: -14, scale: 0.97 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -10, scale: 0.98 }}
+            className="fixed left-1/2 top-[68px] z-[80] w-[calc(100%-24px)] max-w-lg -translate-x-1/2 rounded-2xl border border-[#F0B8CA] bg-white p-3.5 shadow-[0_18px_48px_rgba(87,35,53,0.22)] sm:top-20 sm:p-4"
+          >
+            <div className="flex items-start gap-3">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#FCE4EC] text-[#882D49]">
+                <Bell className="h-4 w-4" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className="font-serif-brand text-[14px] font-bold text-[#882D49]">
+                  {bookingAlert.title}
+                </p>
+                <p className="mt-0.5 text-[12px] leading-snug text-[#5C3A45]">
+                  {bookingAlert.message}
+                </p>
+                <motion.button
+                  type="button"
+                  whileTap={{ scale: 0.97 }}
+                  onClick={() => {
+                    const unreadNotification = notifications.find(
+                      (notification) =>
+                        notification.bookingCode === bookingAlert.bookingCode && !notification.read
+                    );
+                    if (unreadNotification) markNotificationRead(unreadNotification.id);
+                    onDismissAlert();
+                    onOpenReservation?.(bookingAlert.bookingCode);
+                  }}
+                  className="mt-2 inline-flex items-center gap-1 rounded-full bg-[#882D49] px-3 py-1.5 text-[11px] font-bold text-white transition-colors hover:bg-[#6E223B]"
+                >
+                  Proses Sekarang →
+                </motion.button>
+              </div>
+              <button
+                type="button"
+                onClick={onDismissAlert}
+                aria-label="Tutup notifikasi booking"
+                className="rounded-full p-1 text-[#8E6573] hover:bg-[#FFF3F7] hover:text-[#882D49]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
-      <SilkBottomWave className="mt-4 opacity-80" />
+      {/* Main Content */}
+      <main className="relative z-10 flex-1 lg:ml-64 lg:pt-16">{children}</main>
 
       {/* Sticky 5-Tab Bottom Navigation Bar */}
       <nav
         aria-label="Navigasi Admin"
-        className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-[430px] z-30 bg-[#FFF7FA]/95 backdrop-blur-md border-t border-[#F3C6D3] px-2 py-1.5 shadow-[0_-6px_18px_rgba(136,45,73,0.08)]"
+        className="admin-bottom-navigation fixed bottom-0 left-1/2 z-30 w-full max-w-[560px] -translate-x-1/2 border-t border-[#F4D0DC] bg-white/95 px-2 py-1.5 shadow-[0_-6px_18px_rgba(136,45,73,0.08)] backdrop-blur-md md:max-w-[720px] md:px-6 lg:hidden"
       >
         <div className="grid grid-cols-5 gap-1">
           {NAV_TABS.map(({ id, label, Icon }) => {
@@ -190,6 +309,7 @@ export function AdminLayout({
                 type="button"
                 whileTap={{ scale: 0.94 }}
                 onClick={() => onTabChange(id)}
+                aria-current={active ? 'page' : undefined}
                 className="flex flex-col items-center justify-center py-1 rounded-xl cursor-pointer group"
               >
                 <div
@@ -221,17 +341,17 @@ export function AdminLayout({
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="fixed inset-0 z-50 bg-black/25 backdrop-blur-[1px] flex justify-center"
+            className="fixed inset-0 z-50 flex justify-start bg-black/25 backdrop-blur-[1px] lg:hidden"
             onClick={() => setDrawerOpen(false)}
           >
-            <div className="w-full max-w-[430px] relative h-full flex">
+            <div className="relative flex h-full w-full">
               <motion.aside
                 initial={{ x: '-100%' }}
                 animate={{ x: 0 }}
                 exit={{ x: '-100%' }}
                 transition={{ type: 'spring', stiffness: 320, damping: 32 }}
                 onClick={(e) => e.stopPropagation()}
-                className="w-[270px] h-full bg-[#FDF2F5] border-r border-[#F3C6D3] p-5 flex flex-col shadow-2xl"
+                className="h-full w-[270px] max-w-[calc(100vw-48px)] bg-white border-r border-[#F4D0DC] p-5 flex flex-col shadow-2xl"
               >
                 <div className="flex items-center justify-between pb-4 border-b border-[#F3C6D3]">
                   <BrandLogo align="left" size="md" />
@@ -281,17 +401,6 @@ export function AdminLayout({
                   ))}
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => {
-                    setDrawerOpen(false);
-                    onSwitchCustomer();
-                  }}
-                  className="w-full tactile-card rounded-xl py-2.5 px-3.5 flex items-center justify-center gap-2 text-[13px] font-semibold text-[#882D49] hover:bg-[#FCE4EC]/70 cursor-pointer"
-                >
-                  <Sparkles className="w-4 h-4" />
-                  <span>Lihat Customer Portal</span>
-                </button>
               </motion.aside>
             </div>
           </motion.div>

@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
 import { CalendarCheck2, Clock, Pencil, Phone, Plus, Trash2, X } from 'lucide-react';
-import { SilkTopWave } from '../common/SilkWaves';
+import { CustomDatePicker } from '../common/CustomDatePicker';
 import { useSalon } from '../../context/SalonContext';
 import { formatIndonesianDayShort, getTodayISO } from '../../utils/formatters';
 
@@ -16,6 +16,7 @@ function StaffScheduleView() {
   const [formStaffId, setFormStaffId] = useState(staff[0]?.id || '');
   const [formType, setFormType] = useState('Jadwal Kerja');
   const [formDate, setFormDate] = useState(getTodayISO());
+  const [formDateError, setFormDateError] = useState('');
   const [formStart, setFormStart] = useState('08.00');
   const [formEnd, setFormEnd] = useState('17.30');
 
@@ -33,6 +34,7 @@ function StaffScheduleView() {
     setFormStaffId(staff[0]?.id || '');
     setFormType(tabType);
     setFormDate(getTodayISO());
+    setFormDateError('');
     setFormStart('08.00');
     setFormEnd('17.30');
     setModalOpen(true);
@@ -43,6 +45,7 @@ function StaffScheduleView() {
     setFormStaffId(sch.staffId);
     setFormType(sch.type);
     setFormDate(sch.date);
+    setFormDateError('');
     setFormStart(sch.startTime);
     setFormEnd(sch.endTime);
     setModalOpen(true);
@@ -50,6 +53,11 @@ function StaffScheduleView() {
 
   const handleSave = (e) => {
     e.preventDefault();
+    if (!formDate) {
+      setFormDateError('Tanggal wajib dipilih.');
+      return;
+    }
+    setFormDateError('');
     const selectedStaff = staff.find((s) => s.id === formStaffId) || staff[0];
     if (!selectedStaff) return;
     const payload = {
@@ -71,7 +79,7 @@ function StaffScheduleView() {
   };
 
   return (
-    <div className="relative px-5 pt-4 pb-6 overflow-hidden">
+    <div className="relative mx-auto w-full max-w-[1400px] px-5 pt-4 pb-8 sm:px-7 lg:px-10 lg:pt-8">
       <div className="relative z-10">
         <h1 className="font-serif-brand text-[25px] font-bold text-[#882D49]">Jadwal Staff</h1>
         <p className="text-[12.5px] font-semibold text-[#882D49]">
@@ -110,24 +118,13 @@ function StaffScheduleView() {
             ))}
           </select>
 
-          <div className="tactile-card rounded-xl px-2.5 py-2 flex items-center gap-1.5">
-            <CalendarCheck2 className="w-4 h-4 text-[#882D49] shrink-0" />
-            <input
-              type="date"
+          <div>
+            <CustomDatePicker
               value={dateFilter}
-              onChange={(e) => setDateFilter(e.target.value)}
-              aria-label="Pilih tanggal jadwal"
-              className="w-full bg-transparent text-[11.5px] font-semibold text-[#882D49] focus:outline-none"
+              onChange={setDateFilter}
+              ariaLabel="Pilih tanggal jadwal"
+              placeholder="Semua tanggal"
             />
-            {dateFilter && (
-              <button
-                type="button"
-                onClick={() => setDateFilter('')}
-                className="text-[#882D49] cursor-pointer"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            )}
           </div>
         </div>
 
@@ -144,7 +141,7 @@ function StaffScheduleView() {
         </div>
 
         {/* Schedule Cards */}
-        <div className="mt-3.5 space-y-3">
+        <div className="mt-3.5 grid gap-3 md:grid-cols-2">
           {filteredSchedules.length === 0 ? (
             <div className="tactile-card rounded-2xl p-6 text-center text-[13px] text-[#7A4B5A]">
               Belum ada data {tabType.toLowerCase()} untuk filter ini.
@@ -211,7 +208,7 @@ function StaffScheduleView() {
         <div className="fixed inset-0 z-50 bg-black/30 backdrop-blur-[1px] flex items-center justify-center p-4">
           <form
             onSubmit={handleSave}
-            className="w-full max-w-[350px] rounded-2xl bg-[#FDF2F5] border border-[#F3C6D3] p-5 shadow-2xl space-y-3"
+            className="max-h-[calc(100dvh-2rem)] w-full max-w-[350px] overflow-y-auto rounded-2xl border border-[#F4D0DC] bg-white p-5 shadow-2xl space-y-3"
           >
             <div className="flex items-center justify-between">
               <h3 className="font-serif-brand text-[18px] font-bold text-[#882D49]">
@@ -255,13 +252,20 @@ function StaffScheduleView() {
               </div>
               <div>
                 <label className="text-[12px] font-semibold text-[#5C3A45]">Tanggal</label>
-                <input
-                  type="date"
-                  required
+                <CustomDatePicker
                   value={formDate}
-                  onChange={(e) => setFormDate(e.target.value)}
-                  className="mt-1 w-full rounded-xl bg-white border border-[#F3C6D3] px-2.5 py-2 text-[12.5px]"
+                  onChange={(newDate) => {
+                    setFormDate(newDate);
+                    setFormDateError('');
+                  }}
+                  ariaLabel="Tanggal jadwal"
+                  className="mt-1"
                 />
+                {formDateError && (
+                  <p className="mt-1 text-[11px] font-medium text-red-600" role="alert">
+                    {formDateError}
+                  </p>
+                )}
               </div>
             </div>
 
@@ -346,9 +350,7 @@ export function StaffTab({ mode, onChangeMode }) {
   }
 
   return (
-    <div className="relative px-5 pt-4 pb-6 overflow-hidden">
-      <SilkTopWave className="absolute top-6 left-0 right-0 z-0 opacity-65" />
-
+    <div className="relative mx-auto w-full max-w-[1400px] px-5 pt-4 pb-8 sm:px-7 lg:px-10 lg:pt-8">
       <div className="relative z-10">
         <h1 className="font-serif-brand text-[25px] font-bold text-[#882D49]">Staff</h1>
         <p className="text-[12.5px] font-semibold text-[#882D49]">
@@ -377,7 +379,7 @@ export function StaffTab({ mode, onChangeMode }) {
         </div>
 
         {/* Staff List */}
-        <div className="mt-4 space-y-3">
+        <div className="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
           {staff.map((member) => (
             <div
               key={member.id}
@@ -440,7 +442,7 @@ export function StaffTab({ mode, onChangeMode }) {
         <div className="fixed inset-0 z-50 bg-black/30 backdrop-blur-[1px] flex items-center justify-center p-4">
           <form
             onSubmit={handleSave}
-            className="w-full max-w-[350px] rounded-2xl bg-[#FDF2F5] border border-[#F3C6D3] p-5 shadow-2xl space-y-3"
+            className="max-h-[calc(100dvh-2rem)] w-full max-w-[350px] overflow-y-auto rounded-2xl border border-[#F4D0DC] bg-white p-5 shadow-2xl space-y-3"
           >
             <div className="flex items-center justify-between">
               <h3 className="font-serif-brand text-[18px] font-bold text-[#882D49]">
@@ -512,7 +514,7 @@ export function StaffTab({ mode, onChangeMode }) {
       {/* Delete Staff Confirm */}
       {confirmDeleteId && (
         <div className="fixed inset-0 z-50 bg-black/30 backdrop-blur-[1px] flex items-center justify-center p-4">
-          <div className="w-full max-w-[330px] rounded-2xl bg-[#FDF2F5] border border-[#F3C6D3] p-5 shadow-2xl text-center">
+          <div className="max-h-[calc(100dvh-2rem)] w-full max-w-[330px] overflow-y-auto rounded-2xl border border-[#F4D0DC] bg-white p-5 shadow-2xl text-center">
             <h3 className="font-serif-brand text-[18px] font-bold text-[#882D49]">
               Hapus Data Staff?
             </h3>

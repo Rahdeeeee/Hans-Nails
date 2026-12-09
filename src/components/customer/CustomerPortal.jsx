@@ -1,91 +1,135 @@
 import React, { useState } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
+import {
+  Navigate,
+  Outlet,
+  useLocation,
+  useNavigate,
+  useOutletContext,
+  useParams,
+} from 'react-router-dom';
 import { HomePage } from './HomePage';
 import { TreatmentSelectionPage } from './TreatmentSelectionPage';
 import { BookingFormPage } from './BookingFormPage';
-import { BookingSummaryPage } from './BookingSummaryPage';
+import { BookingStatusPage } from './BookingStatusPage';
+import { useSalon } from '../../context/SalonContext';
 
 export function CustomerPortal() {
-  const [step, setStep] = useState('home'); // 'home' | 'treatment' | 'booking' | 'summary'
-  const [category, setCategory] = useState('Eyelash');
+  const location = useLocation();
+  const reduceMotion = useReducedMotion();
   const [selectedTreatment, setSelectedTreatment] = useState(null);
-  const [lastBooking, setLastBooking] = useState(null);
-
-  const goHome = () => {
-    setStep('home');
-    setSelectedTreatment(null);
-  };
 
   return (
-    <AnimatePresence mode="wait">
-      {step === 'home' && (
-        <motion.div
-          key="cust-home"
-          initial={{ opacity: 0, x: -16 }}
-          animate={{ opacity: 1, x: 0 }}
-          exit={{ opacity: 0, x: -16 }}
-          transition={{ duration: 0.22 }}
-        >
-          <HomePage
-            onSelectCategory={(cat) => {
-              setCategory(cat);
-              setSelectedTreatment(null);
-              setStep('treatment');
-            }}
-          />
-        </motion.div>
-      )}
-
-      {step === 'treatment' && (
-        <motion.div
-          key={`cust-treatment-${category}`}
-          initial={{ opacity: 0, x: 20 }}
-          animate={{ opacity: 1, x: 0 }}
-          exit={{ opacity: 0, x: -20 }}
-          transition={{ duration: 0.22 }}
-        >
-          <TreatmentSelectionPage
-            category={category}
-            initialSelectedId={selectedTreatment?.id}
-            onBack={goHome}
-            onProceed={(trt) => {
-              setSelectedTreatment(trt);
-              setStep('booking');
-            }}
-          />
-        </motion.div>
-      )}
-
-      {step === 'booking' && selectedTreatment && (
-        <motion.div
-          key="cust-booking"
-          initial={{ opacity: 0, x: 20 }}
-          animate={{ opacity: 1, x: 0 }}
-          exit={{ opacity: 0, x: -20 }}
-          transition={{ duration: 0.22 }}
-        >
-          <BookingFormPage
-            treatment={selectedTreatment}
-            onBack={() => setStep('treatment')}
-            onSuccess={(createdBooking) => {
-              setLastBooking(createdBooking);
-              setStep('summary');
-            }}
-          />
-        </motion.div>
-      )}
-
-      {step === 'summary' && lastBooking && (
-        <motion.div
-          key="cust-summary"
-          initial={{ opacity: 0, scale: 0.98 }}
-          animate={{ opacity: 1, scale: 1 }}
-          exit={{ opacity: 0, x: -20 }}
-          transition={{ duration: 0.24 }}
-        >
-          <BookingSummaryPage booking={lastBooking} onBackHome={goHome} />
-        </motion.div>
-      )}
+    <AnimatePresence mode="wait" initial={false}>
+      <motion.div
+        key={location.pathname}
+        initial={reduceMotion ? false : { opacity: 0, y: 8 }}
+        animate={{ opacity: 1, y: 0 }}
+        exit={reduceMotion ? undefined : { opacity: 0, y: -6 }}
+        transition={{ duration: reduceMotion ? 0 : 0.22 }}
+      >
+        <Outlet context={{ selectedTreatment, setSelectedTreatment }} />
+      </motion.div>
     </AnimatePresence>
+  );
+}
+
+export function CustomerHomeRoute() {
+  const navigate = useNavigate();
+
+  return (
+    <HomePage
+      onCheckLastBooking={(code) => {
+        const bookingCode = String(code || '').trim();
+        if (/^[A-Za-z0-9-]+$/.test(bookingCode)) {
+          navigate(`/booking/${encodeURIComponent(bookingCode)}`);
+        }
+      }}
+      onSelectCategory={(category) => {
+        const categoryPath = String(category || '').toLowerCase();
+        if (categoryPath === 'eyelash' || categoryPath === 'nails') {
+          navigate(`/treatment/${categoryPath}`);
+        }
+      }}
+    />
+  );
+}
+
+export function CustomerTreatmentRoute() {
+  const { category: categoryParam } = useParams();
+  const navigate = useNavigate();
+  const { selectedTreatment, setSelectedTreatment } = useOutletContext();
+  const category = {
+    eyelash: 'Eyelash',
+    nails: 'Nails',
+  }[categoryParam?.toLowerCase()];
+
+  if (!category) return <Navigate to="/" replace />;
+
+  return (
+    <TreatmentSelectionPage
+      category={category}
+      initialSelectedId={selectedTreatment?.id}
+      onBack={() => navigate('/')}
+      onProceed={(treatment) => {
+        setSelectedTreatment(treatment);
+        navigate('/booking', { state: { treatment } });
+      }}
+    />
+  );
+}
+
+export function CustomerBookingRoute() {
+  const navigate = useNavigate();
+  const location = useLocation();
+  const { selectedTreatment } = useOutletContext();
+  const { treatments, loadingData, showToast } = useSalon();
+  const treatment =
+    selectedTreatment ||
+    location.state?.treatment ||
+    treatments.find((item) => item.active !== false);
+
+  if (!treatment && loadingData) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-white text-sm font-medium text-[#882D49]">
+        Memuat daftar treatment...
+      </div>
+    );
+  }
+  if (!treatment) return <Navigate to="/treatment/eyelash" replace />;
+
+  return (
+    <BookingFormPage
+      treatment={treatment}
+      onBack={() => navigate(`/treatment/${treatment.category.toLowerCase()}`)}
+      onSuccess={(createdBooking) => {
+        try {
+          window.localStorage.setItem('last_booking_code', createdBooking.bookingCode);
+        } catch (error) {
+          console.error('Gagal menyimpan kode booking terakhir ke localStorage.', error);
+          showToast(
+            'Booking berhasil, tetapi kode status tidak dapat disimpan di browser ini.',
+            'info'
+          );
+        }
+        navigate(`/booking/${encodeURIComponent(createdBooking.bookingCode)}`);
+      }}
+    />
+  );
+}
+
+export function CustomerBookingStatusRoute() {
+  const navigate = useNavigate();
+  const { bookingCode = '' } = useParams();
+
+  if (!/^[A-Za-z0-9-]+$/.test(bookingCode)) {
+    return <Navigate to="/" replace />;
+  }
+
+  return (
+    <BookingStatusPage
+      bookingCode={bookingCode}
+      onBackHome={() => navigate('/')}
+    />
   );
 }

@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { useSalon } from '../../context/SalonContext';
 import { supabase } from '../../lib/supabase';
+import { ClosedDatesManager } from './ClosedDatesManager';
 
 function AdminProfileView({ onSaved }) {
   const { adminProfile, updateAdminProfile } = useSalon();
@@ -34,7 +35,7 @@ function AdminProfileView({ onSaved }) {
   };
 
   return (
-    <form onSubmit={handleSubmit} className="px-5 pt-4 pb-8 space-y-4">
+    <form onSubmit={handleSubmit} className="mx-auto w-full max-w-3xl px-5 pt-4 pb-8 space-y-4 sm:px-7 lg:pt-8">
       <div>
         <h1 className="font-serif-brand text-[25px] font-bold text-[#882D49]">Profil Admin</h1>
         <p className="text-[12.5px] font-semibold text-[#882D49]">
@@ -132,7 +133,7 @@ function ChangePasswordView({ onBack }) {
   };
 
   return (
-    <form onSubmit={handleSubmit} className="px-5 pt-4 pb-8 space-y-4">
+    <form onSubmit={handleSubmit} className="mx-auto w-full max-w-3xl px-5 pt-4 pb-8 space-y-4 sm:px-7 lg:pt-8">
       <div>
         <h1 className="font-serif-brand text-[24px] font-bold text-[#882D49]">Ubah Password</h1>
         <p className="text-[12.5px] font-semibold text-[#882D49]">
@@ -184,7 +185,7 @@ function SettingsView() {
   const [autoConfirm, setAutoConfirm] = useState(adminProfile.autoConfirmWalkIn);
 
   return (
-    <div className="px-5 pt-4 pb-8 space-y-4">
+    <div className="mx-auto w-full max-w-3xl px-5 pt-4 pb-8 space-y-4 sm:px-7 lg:pt-8">
       <div>
         <h1 className="font-serif-brand text-[24px] font-bold text-[#882D49]">Pengaturan</h1>
         <p className="text-[12.5px] font-semibold text-[#882D49]">
@@ -275,7 +276,7 @@ function SettingsView() {
 
 function AboutAppView() {
   return (
-    <div className="px-5 pt-4 pb-8 space-y-4">
+    <div className="mx-auto w-full max-w-3xl px-5 pt-4 pb-8 space-y-4 sm:px-7 lg:pt-8">
       <div>
         <h1 className="font-serif-brand text-[24px] font-bold text-[#882D49]">
           Tentang Aplikasi
@@ -325,7 +326,7 @@ export function MoreTab({ subView, onChangeSubView, onLogout }) {
   ];
 
   return (
-    <div className="px-5 pt-4 pb-8">
+    <div className="mx-auto w-full max-w-4xl px-5 pt-4 pb-8 sm:px-7 lg:px-10 lg:pt-8">
       <h1 className="font-serif-brand text-[25px] font-bold text-[#882D49]">Lainnya</h1>
       <p className="text-[12.5px] font-semibold text-[#882D49]">Menu Tambahan Untuk admin</p>
 
@@ -351,6 +352,8 @@ export function MoreTab({ subView, onChangeSubView, onLogout }) {
           </motion.button>
         ))}
       </div>
+
+      <ClosedDatesManager />
 
       {/* LogOut Button */}
       <motion.button

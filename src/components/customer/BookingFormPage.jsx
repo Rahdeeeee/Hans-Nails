@@ -1,10 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { motion } from 'framer-motion';
+import { motion, useReducedMotion } from 'framer-motion';
 import confetti from 'canvas-confetti';
 import {
   AlertCircle,
   ArrowRight,
-  Calendar,
   ChevronLeft,
   Clock,
   Heart,
@@ -17,15 +16,32 @@ import {
   X,
 } from 'lucide-react';
 import { AssetImage } from '../common/AssetImage';
-import { SilkBottomWave, SilkTopWave } from '../common/SilkWaves';
+import { CustomDatePicker } from '../common/CustomDatePicker';
 import { useSalon } from '../../context/SalonContext';
 import { ASSET_IMAGES } from '../../data/initialData';
-import { formatRupiah, getSlotsForCategory, getTodayISO } from '../../utils/formatters';
+import {
+  formatIndonesianDateFull,
+  formatRupiah,
+  getSlotsForCategory,
+  getTodayISO,
+} from '../../utils/formatters';
 
 export function BookingFormPage({ treatment, onBack, onSuccess }) {
-  const { fetchBookedSlotsForDate, createReservation } = useSalon();
+  const { closedDates, fetchBookedSlotsForDate, createReservation } = useSalon();
+  const reduceMotion = useReducedMotion();
   const today = useMemo(() => getTodayISO(), []);
   const slots = useMemo(() => getSlotsForCategory(treatment.category), [treatment.category]);
+  const closedDateSet = useMemo(
+    () => new Set(closedDates.map((closedDate) => closedDate.date)),
+    [closedDates]
+  );
+  const upcomingClosedDates = useMemo(
+    () =>
+      closedDates
+        .filter((closedDate) => closedDate.date >= today)
+        .sort((a, b) => a.date.localeCompare(b.date)),
+    [closedDates, today]
+  );
 
   const [customerName, setCustomerName] = useState('');
   const [phone, setPhone] = useState('');
@@ -43,11 +59,36 @@ export function BookingFormPage({ treatment, onBack, onSuccess }) {
 
   const fileInputRef = useRef(null);
 
+  useEffect(() => {
+    if (!closedDateSet.has(date)) return;
+
+    const [year, month, day] = date.split('-').map(Number);
+    const candidate = new Date(year, month - 1, day);
+    for (let offset = 0; offset < 366; offset += 1) {
+      const isoDate = [
+        candidate.getFullYear(),
+        String(candidate.getMonth() + 1).padStart(2, '0'),
+        String(candidate.getDate()).padStart(2, '0'),
+      ].join('-');
+      if (!closedDateSet.has(isoDate)) {
+        setDate(isoDate);
+        setSelectedSlot('');
+        return;
+      }
+      candidate.setDate(candidate.getDate() + 1);
+    }
+  }, [closedDateSet, date]);
+
   // Query Supabase for occupied slots whenever booking_date changes
   useEffect(() => {
     let active = true;
     async function loadSlots() {
       if (!date) return;
+      if (closedDateSet.has(date)) {
+        setBookedSlotsForDate([]);
+        setLoadingSlots(false);
+        return;
+      }
       setLoadingSlots(true);
       const rows = await fetchBookedSlotsForDate(date);
       if (active) {
@@ -59,11 +100,15 @@ export function BookingFormPage({ treatment, onBack, onSuccess }) {
     return () => {
       active = false;
     };
-  }, [date, fetchBookedSlotsForDate]);
+  }, [closedDateSet, date, fetchBookedSlotsForDate]);
 
   const isDateSlotOccupied = (slotTime) =>
     bookedSlotsForDate.some(
-      (b) => b.start_time === slotTime && b.category === treatment.category && b.status !== 'Dibatalkan'
+      (b) =>
+        b.start_time === slotTime &&
+        b.category === treatment.category &&
+        b.status !== 'Dibatalkan' &&
+        b.status !== 'Ditolak'
     );
 
   const handleFileChange = (e) => {
@@ -101,6 +146,13 @@ export function BookingFormPage({ treatment, onBack, onSuccess }) {
       setErrorMsg('Pilih tanggal booking yang valid (tidak boleh tanggal lewat).');
       return;
     }
+    if (closedDateSet.has(date)) {
+      const closedDate = closedDates.find((item) => item.date === date);
+      setErrorMsg(
+        `Maaf, tanggal ${formatIndonesianDateFull(date)} tutup${closedDate?.reason ? `: ${closedDate.reason}` : ''}. Silakan pilih tanggal lain.`
+      );
+      return;
+    }
     if (!selectedSlot) {
       setErrorMsg('Silakan pilih salah satu waktu booking yang tersedia.');
       return;
@@ -129,7 +181,7 @@ export function BookingFormPage({ treatment, onBack, onSuccess }) {
         designFile,
         notes,
         source: 'online',
-        status: 'Menunggu',
+        status: 'Menunggu Konfirmasi Harga',
       });
 
       try {
@@ -155,17 +207,15 @@ export function BookingFormPage({ treatment, onBack, onSuccess }) {
   const fallbackThumb = isNails ? ASSET_IMAGES.nailsCard : ASSET_IMAGES.eyelashCard;
 
   return (
-    <div className="relative min-h-screen pb-14 bg-[#FDF2F5] overflow-hidden">
-      <SilkTopWave className="absolute top-12 left-0 right-0 z-0 opacity-65" />
-
+    <div className="customer-surface relative min-h-screen pb-14 overflow-hidden">
       {/* Top Bar */}
-      <header className="sticky top-0 z-20 bg-[#FDF2F5]/90 backdrop-blur-md px-4 py-3.5 flex items-center justify-between border-b border-[#F3C6D3]/60">
+      <header className="sticky top-0 z-20 flex items-center justify-between border-b border-[#F4D0DC] bg-white/90 px-5 py-3.5 backdrop-blur-md sm:px-7 lg:px-8">
         <motion.button
           type="button"
           whileTap={{ scale: 0.92 }}
           onClick={onBack}
           aria-label="Kembali ke Pilih Treatment"
-          className="w-9 h-9 rounded-full flex items-center justify-center text-[#2D1820] hover:bg-[#FCE4EC] transition-colors cursor-pointer"
+          className="flex h-9 w-9 items-center justify-center rounded-full border border-[#F4D0DC] bg-white text-[#22191B] transition-colors hover:bg-[#FFF8FA]"
         >
           <ChevronLeft className="w-5 h-5" />
         </motion.button>
@@ -173,9 +223,15 @@ export function BookingFormPage({ treatment, onBack, onSuccess }) {
         <div className="w-9" />
       </header>
 
-      <form onSubmit={handleSubmit} className="relative z-10 px-5 pt-4 space-y-4">
-        <div>
-          <h2 className="font-serif-brand text-[25px] font-bold text-[#882D49] leading-tight">
+      <motion.form
+        onSubmit={handleSubmit}
+        initial={reduceMotion ? false : { opacity: 0, y: 12 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.35 }}
+        className="relative z-10 mx-auto w-full px-5 pt-5 pb-8 space-y-4 sm:px-7 md:grid md:max-w-3xl md:grid-cols-2 md:gap-x-5 md:gap-y-4 md:space-y-0 lg:max-w-5xl lg:px-8 lg:pt-8"
+      >
+        <div className="md:col-span-2">
+          <h2 className="font-serif-brand text-[25px] font-semibold leading-tight text-[#882D49]">
             Booking Form
           </h2>
           <p className="mt-0.5 text-[13px] font-medium text-[#882D49]/90 flex items-center gap-1.5">
@@ -185,7 +241,12 @@ export function BookingFormPage({ treatment, onBack, onSuccess }) {
         </div>
 
         {/* Selected Treatment Card */}
-        <div className="tactile-pink-card rounded-2xl p-3 flex items-center justify-between gap-3">
+        <motion.div
+          initial={reduceMotion ? false : { opacity: 0, y: 8 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.3, delay: reduceMotion ? 0 : 0.06 }}
+          className="rounded-2xl border border-[#F4D0DC] bg-[#FFF8FA] p-3 flex items-center justify-between gap-3 shadow-[0_8px_24px_-6px_rgba(136,45,73,0.06)] md:col-span-2 md:p-4"
+        >
           <div className="flex items-center gap-3 min-w-0">
             <div className="w-[74px] h-[52px] shrink-0 rounded-xl overflow-hidden border border-[#F3C6D3] bg-white">
               <AssetImage
@@ -200,7 +261,7 @@ export function BookingFormPage({ treatment, onBack, onSuccess }) {
                 {treatment.name}
               </p>
               <p className="text-[12px] font-semibold text-[#882D49]">
-                {formatRupiah(treatment.price)} • {treatment.durationLabel}
+                Harga Pokok • Start From {formatRupiah(treatment.price)} • {treatment.durationLabel}
               </p>
             </div>
           </div>
@@ -214,7 +275,7 @@ export function BookingFormPage({ treatment, onBack, onSuccess }) {
           >
             <X className="w-5 h-5" />
           </motion.button>
-        </div>
+        </motion.div>
 
         {/* Nama */}
         <div>
@@ -229,7 +290,7 @@ export function BookingFormPage({ treatment, onBack, onSuccess }) {
             value={customerName}
             onChange={(e) => setCustomerName(e.target.value)}
             placeholder="Masukkan nama kamu..."
-            className="w-full rounded-xl bg-[#FCE9F0] border border-[#F3C6D3] px-3.5 py-2.5 text-[13.5px] text-[#2D1820] placeholder:text-[#B48A97] focus:outline-none focus:ring-2 focus:ring-[#C85A7C]/40 focus:bg-white transition-all tactile-pill"
+            className="w-full rounded-xl border border-[#F4D0DC] bg-white px-3.5 py-2.5 text-[13.5px] text-[#22191B] placeholder:text-[#9C8D8F] transition-all focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#C85A7C]/40 tactile-pill"
           />
         </div>
 
@@ -244,30 +305,41 @@ export function BookingFormPage({ treatment, onBack, onSuccess }) {
             value={phone}
             onChange={(e) => setPhone(e.target.value)}
             placeholder="Contoh: 081234567890"
-            className="w-full rounded-xl bg-[#FCE9F0] border border-[#F3C6D3] px-3.5 py-2.5 text-[13.5px] text-[#2D1820] placeholder:text-[#B48A97] focus:outline-none focus:ring-2 focus:ring-[#C85A7C]/40 focus:bg-white transition-all tactile-pill"
+            className="w-full rounded-xl border border-[#F4D0DC] bg-white px-3.5 py-2.5 text-[13.5px] text-[#22191B] placeholder:text-[#9C8D8F] transition-all focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#C85A7C]/40 tactile-pill"
           />
         </div>
 
         {/* Tanggal Booking */}
         <div>
           <label className="flex items-center gap-2 text-[13.5px] font-semibold text-[#2D1820] mb-1.5">
-            <Calendar className="w-4 h-4 text-[#882D49]" />
             <span>
               Tanggal Booking <span className="text-[#E9407A]">*</span>
             </span>
           </label>
-          <input
-            type="date"
-            min={today}
+          <CustomDatePicker
             value={date}
-            onChange={(e) => handleDateChange(e.target.value)}
+            onChange={handleDateChange}
+            disablePastDates
+            closedDates={upcomingClosedDates}
+            ariaLabel="Tanggal Booking"
             placeholder="Pilih tanggal booking..."
-            className="w-full rounded-xl bg-[#FCE9F0] border border-[#F3C6D3] px-3.5 py-2.5 text-[13.5px] text-[#2D1820] focus:outline-none focus:ring-2 focus:ring-[#C85A7C]/40 focus:bg-white transition-all tactile-pill"
           />
+          {upcomingClosedDates.length > 0 && (
+            <div className="mt-2 rounded-xl border border-rose-100 bg-rose-50/80 px-3 py-2.5 text-[11px] text-rose-800">
+              <p className="font-bold">Tanggal salon tutup</p>
+              <ul className="mt-1 space-y-0.5">
+                {upcomingClosedDates.map((closedDate) => (
+                  <li key={closedDate.date}>
+                    {formatIndonesianDateFull(closedDate.date)} — {closedDate.reason}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
         </div>
 
         {/* Waktu Booking */}
-        <div>
+        <div className="md:col-span-2">
           <div className="flex items-center justify-between mb-1.5">
             <label className="flex items-center gap-2 text-[13.5px] font-semibold text-[#2D1820]">
               <Clock className="w-4 h-4 text-[#882D49]" />
@@ -294,9 +366,9 @@ export function BookingFormPage({ treatment, onBack, onSuccess }) {
                   key={slot}
                   type="button"
                   disabled={booked}
-                  whileTap={booked ? undefined : { scale: 0.96 }}
+                  whileTap={booked || reduceMotion ? undefined : { scale: 0.96 }}
                   onClick={() => setSelectedSlot(slot)}
-                  className={`rounded-xl py-2 px-3 text-[13.5px] font-semibold border transition-all flex items-center justify-center gap-1.5 ${
+                  className={`rounded-full py-2.5 px-3 text-[13.5px] font-semibold border transition-all flex items-center justify-center gap-1.5 ${
                     booked
                       ? 'bg-[#E9407A]/15 border-[#E9407A]/45 text-[#E9407A] line-through cursor-not-allowed opacity-75'
                       : isSelected
@@ -380,12 +452,12 @@ export function BookingFormPage({ treatment, onBack, onSuccess }) {
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
             placeholder="Tuliskan permintaan desain jika ada..."
-            className="w-full rounded-xl bg-[#FCE9F0] border border-[#F3C6D3] px-3.5 py-2.5 text-[13.5px] text-[#2D1820] placeholder:text-[#B48A97] focus:outline-none focus:ring-2 focus:ring-[#C85A7C]/40 focus:bg-white transition-all tactile-pill"
+            className="w-full rounded-xl border border-[#F4D0DC] bg-white px-3.5 py-2.5 text-[13.5px] text-[#22191B] placeholder:text-[#9C8D8F] transition-all focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#C85A7C]/40 tactile-pill"
           />
         </div>
 
         {errorMsg && (
-          <div className="rounded-xl bg-red-50 border border-red-200 px-3.5 py-2.5 flex items-center gap-2 text-[12.5px] font-medium text-red-700">
+          <div className="rounded-xl bg-red-50 border border-red-200 px-3.5 py-2.5 flex items-center gap-2 text-[12.5px] font-medium text-red-700 md:col-span-2">
             <AlertCircle className="w-4 h-4 shrink-0" />
             <span>{errorMsg}</span>
           </div>
@@ -396,7 +468,7 @@ export function BookingFormPage({ treatment, onBack, onSuccess }) {
           type="submit"
           disabled={isSubmitting}
           whileTap={{ scale: 0.98, y: 1 }}
-          className="mt-2 w-full tactile-btn-primary disabled:opacity-70 text-white rounded-full py-3.5 px-6 flex items-center justify-center gap-3 font-serif-brand text-[16.5px] font-semibold cursor-pointer"
+          className="mt-2 w-full tactile-btn-primary disabled:opacity-70 text-white rounded-full py-3.5 px-6 flex items-center justify-center gap-3 font-serif-brand text-[16.5px] font-semibold cursor-pointer md:col-span-2"
         >
           {isSubmitting ? (
             <>
@@ -410,9 +482,8 @@ export function BookingFormPage({ treatment, onBack, onSuccess }) {
             </>
           )}
         </motion.button>
-      </form>
+      </motion.form>
 
-      <SilkBottomWave className="mt-6 opacity-90" />
     </div>
   );
 }

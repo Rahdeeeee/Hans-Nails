@@ -1,10 +1,19 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import {
   ASSET_IMAGES,
   INITIAL_ADMIN_PROFILE,
   INITIAL_TODAY_ASSIGNMENTS,
 } from '../data/initialData';
+import { computeEndTime } from '../utils/formatters';
 
 const SalonContext = createContext(null);
 
@@ -37,15 +46,25 @@ function mapBookingFromDb(row) {
     basePrice: Number(row.base_price) || 150000,
     finalPrice: row.final_price !== null && row.final_price !== undefined ? Number(row.final_price) : null,
     customPriceLabel: row.custom_price_label || null,
+    adminNotes: row.admin_notes || '',
     date: row.booking_date,
     startTime: row.start_time,
+    endTime: row.end_time || null,
     durationMinutes: Number(row.duration_minutes) || 90,
     durationLabel: row.duration_label || '1,5 jam',
     status: row.status,
+    rejectionReason: row.rejection_reason || '',
     designImage: row.design_image_url || null,
     notes: row.notes || '',
     source: row.booking_source || 'online',
     createdAt: row.created_at,
+  };
+}
+
+function mapClosedDateFromDb(row) {
+  return {
+    date: row.closed_date,
+    reason: row.reason || '',
   };
 }
 
@@ -88,12 +107,21 @@ function mapSettingsFromDb(row) {
 }
 
 function mapNotificationFromDb(row) {
+  const isReschedule = String(row.title || '').startsWith('Jadwal Baru Diajukan ');
+  const bookingCode = row.booking_code || null;
+  const customerName = isReschedule
+    ? String(row.message || '').split(' mengajukan jadwal baru ')[0]
+    : null;
+
   return {
     id: row.id,
-    title: row.title,
-    message: row.message,
-    bookingCode: row.booking_code || null,
+    title: isReschedule ? 'Pengajuan Jadwal Baru!' : row.title,
+    message: isReschedule
+      ? `${customerName} mengajukan jadwal pengganti untuk ${bookingCode}`
+      : row.message,
+    bookingCode,
     read: Boolean(row.is_read),
+    createdAt: row.created_at || null,
     timeLabel: row.created_at
       ? new Date(row.created_at).toLocaleTimeString('id-ID', {
           hour: '2-digit',
@@ -108,7 +136,9 @@ export function SalonProvider({ children }) {
   const [reservations, setReservations] = useState([]);
   const [staff, setStaff] = useState([]);
   const [schedules, setSchedules] = useState([]);
+  const [closedDates, setClosedDates] = useState([]);
   const [notifications, setNotifications] = useState([]);
+  const [bookingAlert, setBookingAlert] = useState(null);
   const [adminProfile, setAdminProfile] = useState({
     ...INITIAL_ADMIN_PROFILE,
     isPromoActive: true,
@@ -120,6 +150,11 @@ export function SalonProvider({ children }) {
   const [loadingData, setLoadingData] = useState(isSupabaseConfigured);
   const [dbError, setDbError] = useState(null);
   const [toast, setToast] = useState(null);
+  const reservationsRef = useRef(reservations);
+
+  useEffect(() => {
+    reservationsRef.current = reservations;
+  }, [reservations]);
 
   const showToast = useCallback((message, type = 'success') => {
     const id = Date.now() + Math.random();
@@ -168,12 +203,16 @@ export function SalonProvider({ children }) {
     setDbError(null);
 
     try {
-      const [trtRes, setRes, bookRes, stfRes, schRes, notifRes] = await Promise.all([
+      const [trtRes, setRes, bookRes, stfRes, schRes, closedRes, notifRes] = await Promise.all([
         supabase.from('treatments').select('*').order('created_at', { ascending: true }),
         supabase.from('salon_settings').select('*').eq('id', 1).maybeSingle(),
         supabase.from('bookings').select('*').order('created_at', { ascending: false }),
         supabase.from('staff').select('*').order('created_at', { ascending: true }),
         supabase.from('staff_schedules').select('*').order('schedule_date', { ascending: false }),
+        supabase
+          .from('salon_closed_dates')
+          .select('*')
+          .order('closed_date', { ascending: true }),
         supabase
           .from('notifications')
           .select('*')
@@ -183,13 +222,28 @@ export function SalonProvider({ children }) {
 
       if (trtRes.error) throw trtRes.error;
       if (bookRes.error) throw bookRes.error;
+      if (closedRes.error) throw closedRes.error;
 
       setTreatments((trtRes.data || []).map(mapTreatmentFromDb));
       setAdminProfile(mapSettingsFromDb(setRes.data));
       setReservations((bookRes.data || []).map(mapBookingFromDb));
+      setClosedDates((closedRes.data || []).map(mapClosedDateFromDb));
       if (!stfRes.error) setStaff((stfRes.data || []).map(mapStaffFromDb));
       if (!schRes.error) setSchedules((schRes.data || []).map(mapScheduleFromDb));
-      if (!notifRes.error) setNotifications((notifRes.data || []).map(mapNotificationFromDb));
+      if (!notifRes.error) {
+        const persistedNotifications = (notifRes.data || []).map(mapNotificationFromDb);
+        setNotifications((prev) => {
+          const persistedBookingCodes = new Set(
+            persistedNotifications.map((notification) => notification.bookingCode).filter(Boolean)
+          );
+          const transientNotifications = prev.filter(
+            (notification) =>
+              String(notification.id).startsWith('rt-') &&
+              !persistedBookingCodes.has(notification.bookingCode)
+          );
+          return [...transientNotifications, ...persistedNotifications].slice(0, 20);
+        });
+      }
     } catch (err) {
       setDbError(err?.message || 'Gagal memuat data dari Supabase.');
     } finally {
@@ -206,13 +260,15 @@ export function SalonProvider({ children }) {
     if (!isSupabaseConfigured || !supabase) return;
 
     const channel = supabase
-      .channel('bookings-changes')
+      .channel('admin-realtime-bookings')
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'bookings' },
         (payload) => {
           if (payload.eventType === 'INSERT' && payload.new) {
             const mapped = mapBookingFromDb(payload.new);
+            const createdAt = payload.new.created_at || new Date().toISOString();
+            const alertId = `rt-booking-${mapped.id}-${Date.parse(createdAt) || Date.now()}`;
             setReservations((prev) => {
               if (prev.some((b) => b.id === mapped.id || b.bookingCode === mapped.bookingCode)) {
                 return prev;
@@ -221,22 +277,61 @@ export function SalonProvider({ children }) {
             });
             setNotifications((prev) => [
               {
-                id: `rt-${mapped.id}`,
-                title:
-                  mapped.source === 'walk-in'
-                    ? `Walk-In Baru ${mapped.bookingCode}`
-                    : `Reservasi Baru ${mapped.bookingCode}`,
-                message: `${mapped.customerName} memesan ${mapped.treatmentName} pada ${mapped.startTime}.`,
+                id: alertId,
+                title: 'Booking Baru Masuk!',
+                message: `${mapped.customerName} memesan ${mapped.treatmentName} (${mapped.date} • ${mapped.startTime})`,
                 bookingCode: mapped.bookingCode,
                 read: false,
+                createdAt,
                 timeLabel: 'Baru saja',
               },
               ...prev.filter((n) => n.bookingCode !== mapped.bookingCode),
             ]);
-            showToast(`Reservasi baru masuk: ${mapped.bookingCode} (${mapped.customerName})`);
+            setBookingAlert({
+              id: alertId,
+              title: 'Booking Baru Masuk!',
+              message: `${mapped.customerName} memesan ${mapped.treatmentName} (${mapped.date} • ${mapped.startTime})`,
+              bookingCode: mapped.bookingCode,
+              eventType: 'INSERT',
+            });
           } else if (payload.eventType === 'UPDATE' && payload.new) {
             const mapped = mapBookingFromDb(payload.new);
-            setReservations((prev) => prev.map((r) => (r.id === mapped.id ? mapped : r)));
+            const previous = reservationsRef.current.find((reservation) => reservation.id === mapped.id);
+            const oldStatus = payload.old?.status ?? previous?.status;
+            setReservations((prev) => {
+              const exists = prev.some((reservation) => reservation.id === mapped.id);
+              return exists
+                ? prev.map((reservation) => (reservation.id === mapped.id ? mapped : reservation))
+                : [mapped, ...prev];
+            });
+
+            if (
+              oldStatus === 'Ditolak' &&
+              mapped.status === 'Menunggu Konfirmasi Harga'
+            ) {
+              const createdAt = payload.new.updated_at || new Date().toISOString();
+              const alertId = `rt-reschedule-${mapped.id}-${Date.parse(createdAt) || Date.now()}`;
+              const message = `${mapped.customerName} mengajukan jadwal pengganti untuk ${mapped.bookingCode}`;
+              setNotifications((prev) => [
+                {
+                  id: alertId,
+                  title: 'Pengajuan Jadwal Baru!',
+                  message,
+                  bookingCode: mapped.bookingCode,
+                  read: false,
+                  createdAt,
+                  timeLabel: 'Baru saja',
+                },
+                ...prev.filter((notification) => notification.bookingCode !== mapped.bookingCode),
+              ]);
+              setBookingAlert({
+                id: alertId,
+                title: 'Pengajuan Jadwal Baru!',
+                message,
+                bookingCode: mapped.bookingCode,
+                eventType: 'UPDATE',
+              });
+            }
           } else if (payload.eventType === 'DELETE' && payload.old) {
             setReservations((prev) => prev.filter((r) => r.id !== payload.old.id));
           }
@@ -264,6 +359,11 @@ export function SalonProvider({ children }) {
       )
       .on(
         'postgres_changes',
+        { event: '*', schema: 'public', table: 'salon_closed_dates' },
+        () => refreshAllData()
+      )
+      .on(
+        'postgres_changes',
         { event: '*', schema: 'public', table: 'notifications' },
         () => refreshAllData()
       )
@@ -274,7 +374,7 @@ export function SalonProvider({ children }) {
     return () => {
       supabase.removeChannel(channel);
     };
-  }, [refreshAllData, showToast]);
+  }, [refreshAllData]);
 
   // Query occupied slots directly from Supabase for a selected booking_date
   const fetchBookedSlotsForDate = useCallback(async (bookingDate) => {
@@ -283,7 +383,8 @@ export function SalonProvider({ children }) {
       .from('bookings')
       .select('id, start_time, category, status')
       .eq('booking_date', bookingDate)
-      .neq('status', 'Dibatalkan');
+      .neq('status', 'Dibatalkan')
+      .neq('status', 'Ditolak');
 
     if (error) {
       return [];
@@ -298,6 +399,7 @@ export function SalonProvider({ children }) {
         (r) =>
           r.id !== excludeId &&
           r.status !== 'Dibatalkan' &&
+          r.status !== 'Ditolak' &&
           r.date === date &&
           r.startTime === startTime &&
           (!category || r.category === category)
@@ -361,6 +463,9 @@ export function SalonProvider({ children }) {
       if (!isSupabaseConfigured || !supabase) {
         throw new Error('Konfigurasi Supabase belum tersedia (.env).');
       }
+      if (closedDates.some((closedDate) => closedDate.date === payload.date)) {
+        throw new Error('Tanggal tersebut tutup. Silakan pilih tanggal lain.');
+      }
 
       let designImageUrl = payload.designImageUrl || null;
       if (payload.designFile) {
@@ -368,10 +473,13 @@ export function SalonProvider({ children }) {
       }
 
       const bookingCode = await getNextBookingCode();
+      const basePrice = Math.round(Number(payload.basePrice) || 150000);
       const hasCustomDesign = Boolean(designImageUrl || (payload.notes && payload.notes.trim()));
       const source = payload.source === 'Walk-In' || payload.source === 'walk-in' ? 'walk-in' : 'online';
-      const status =
-        source === 'walk-in' && adminProfile?.autoConfirmWalkIn
+      const needsPriceConfirmation = source === 'online';
+      const status = needsPriceConfirmation
+        ? 'Menunggu Konfirmasi Harga'
+        : source === 'walk-in' && adminProfile?.autoConfirmWalkIn
           ? 'Dikonfirmasi'
           : payload.status || 'Menunggu';
 
@@ -382,11 +490,17 @@ export function SalonProvider({ children }) {
         category: payload.category,
         treatment_id: payload.treatmentId || null,
         treatment_name: payload.treatmentName,
-        base_price: Number(payload.basePrice) || 150000,
-        final_price: hasCustomDesign ? null : Number(payload.basePrice) || 150000,
-        custom_price_label: hasCustomDesign ? 'Menyesuaikan request design' : null,
+        base_price: basePrice,
+        final_price: needsPriceConfirmation || hasCustomDesign ? null : basePrice,
+        custom_price_label:
+          !needsPriceConfirmation && hasCustomDesign ? 'Menyesuaikan request design' : null,
+        admin_notes: null,
         booking_date: payload.date,
         start_time: payload.startTime,
+        end_time: computeEndTime(
+          payload.startTime,
+          payload.durationMinutes || (payload.category === 'Nails' ? 120 : 90)
+        ),
         duration_minutes: payload.durationMinutes || (payload.category === 'Nails' ? 120 : 90),
         duration_label: payload.durationLabel || (payload.category === 'Nails' ? '2 jam' : '1,5 jam'),
         status,
@@ -407,8 +521,8 @@ export function SalonProvider({ children }) {
 
       // Persist notification row for Admin inbox
       const notifRow = {
-        title: source === 'walk-in' ? `Walk-In Baru ${bookingCode}` : `Reservasi Baru ${bookingCode}`,
-        message: `${insertPayload.customer_name} memesan ${insertPayload.treatment_name} pada ${insertPayload.start_time}.`,
+        title: 'Booking Baru Masuk!',
+        message: `${insertPayload.customer_name} memesan ${insertPayload.treatment_name} (${insertPayload.booking_date} • ${insertPayload.start_time})`,
         booking_code: bookingCode,
         is_read: false,
       };
@@ -428,7 +542,7 @@ export function SalonProvider({ children }) {
       }
       return mapped;
     },
-    [adminProfile?.autoConfirmWalkIn, getNextBookingCode, uploadDesignImage]
+    [adminProfile?.autoConfirmWalkIn, closedDates, getNextBookingCode, uploadDesignImage]
   );
 
   const updateReservation = useCallback(
@@ -440,8 +554,10 @@ export function SalonProvider({ children }) {
         base_price: updates.basePrice,
         final_price: updates.finalPrice,
         custom_price_label: updates.customPriceLabel,
+        admin_notes: updates.adminNotes,
         booking_date: updates.date,
         start_time: updates.startTime,
+        end_time: computeEndTime(updates.startTime, updates.durationMinutes),
         duration_minutes: updates.durationMinutes,
         duration_label: updates.durationLabel,
         status: updates.status,
@@ -485,6 +601,144 @@ export function SalonProvider({ children }) {
       const mapped = mapBookingFromDb(data);
       setReservations((prev) => prev.map((r) => (r.id === id ? mapped : r)));
       showToast(`Status ${mapped.bookingCode} diubah menjadi ${status}`);
+    },
+    [showToast]
+  );
+
+  const confirmReservationPrice = useCallback(
+    async (id, finalPrice, adminNotes) => {
+      if (!isSupabaseConfigured || !supabase) {
+        throw new Error('Supabase belum dikonfigurasi.');
+      }
+
+      const price = Number(finalPrice);
+      if (!Number.isSafeInteger(price) || price < 0) {
+        throw new Error('Masukkan harga akhir berupa angka bulat nol atau lebih.');
+      }
+
+      const { data, error } = await supabase
+        .from('bookings')
+        .update({
+          final_price: price,
+          admin_notes: adminNotes?.trim() || null,
+          rejection_reason: null,
+          status: 'Dikonfirmasi',
+        })
+        .eq('id', id)
+        .select('*')
+        .single();
+
+      if (error) throw new Error(`Gagal menerbitkan harga akhir: ${error.message}`);
+
+      const mapped = mapBookingFromDb(data);
+      setReservations((prev) => prev.map((reservation) => (reservation.id === id ? mapped : reservation)));
+      showToast(`Harga akhir booking ${mapped.bookingCode} berhasil diterbitkan`);
+      return mapped;
+    },
+    [showToast]
+  );
+
+  const rejectReservation = useCallback(
+    async (id, rejectionReason) => {
+      if (!isSupabaseConfigured || !supabase) {
+        throw new Error('Supabase belum dikonfigurasi.');
+      }
+
+      const reason = rejectionReason?.trim();
+      if (!reason) throw new Error('Masukkan alasan penolakan dan saran jadwal pengganti.');
+
+      const { data, error } = await supabase
+        .from('bookings')
+        .update({
+          status: 'Ditolak',
+          rejection_reason: reason,
+          final_price: null,
+          admin_notes: null,
+        })
+        .eq('id', id)
+        .select('*')
+        .single();
+
+      if (error) throw new Error(`Gagal mengirim penolakan: ${error.message}`);
+
+      const mapped = mapBookingFromDb(data);
+      setReservations((prev) => prev.map((reservation) => (reservation.id === id ? mapped : reservation)));
+      showToast(`Penolakan booking ${mapped.bookingCode} berhasil dikirim`);
+      return mapped;
+    },
+    [showToast]
+  );
+
+  const rescheduleRejectedBooking = useCallback(
+    async (bookingCode, date, startTime) => {
+      if (!isSupabaseConfigured || !supabase) {
+        throw new Error('Supabase belum dikonfigurasi.');
+      }
+      if (closedDates.some((closedDate) => closedDate.date === date)) {
+        throw new Error('Tanggal tersebut tutup. Silakan pilih tanggal lain.');
+      }
+
+      const { data, error } = await supabase.rpc('reschedule_rejected_booking', {
+        p_booking_code: bookingCode,
+        p_booking_date: date,
+        p_start_time: startTime,
+      });
+
+      if (error) throw new Error(`Gagal mengajukan jadwal baru: ${error.message}`);
+
+      const row = Array.isArray(data) ? data[0] : data;
+      if (!row) throw new Error('Booking tidak ditemukan atau statusnya tidak lagi ditolak.');
+
+      const mapped = mapBookingFromDb(row);
+      setReservations((prev) => prev.map((reservation) => (reservation.id === mapped.id ? mapped : reservation)));
+      showToast(`Jadwal baru booking ${mapped.bookingCode} berhasil diajukan`);
+      return mapped;
+    },
+    [closedDates, showToast]
+  );
+
+  const addClosedDate = useCallback(
+    async (date, reason) => {
+      if (!isSupabaseConfigured || !supabase) {
+        throw new Error('Supabase belum dikonfigurasi.');
+      }
+      const trimmedReason = reason?.trim();
+      if (!date || !trimmedReason) throw new Error('Tanggal dan alasan tutup wajib diisi.');
+
+      const { data, error } = await supabase
+        .from('salon_closed_dates')
+        .upsert({ closed_date: date, reason: trimmedReason }, { onConflict: 'closed_date' })
+        .select('*')
+        .single();
+
+      if (error) throw new Error(`Gagal menyimpan tanggal tutup: ${error.message}`);
+
+      const mapped = mapClosedDateFromDb(data);
+      setClosedDates((prev) =>
+        [...prev.filter((closedDate) => closedDate.date !== mapped.date), mapped].sort((a, b) =>
+          a.date.localeCompare(b.date)
+        )
+      );
+      showToast('Tanggal tutup salon berhasil disimpan');
+      return mapped;
+    },
+    [showToast]
+  );
+
+  const deleteClosedDate = useCallback(
+    async (date) => {
+      if (!isSupabaseConfigured || !supabase) {
+        throw new Error('Supabase belum dikonfigurasi.');
+      }
+
+      const { error } = await supabase
+        .from('salon_closed_dates')
+        .delete()
+        .eq('closed_date', date);
+
+      if (error) throw new Error(`Gagal membuka kembali tanggal: ${error.message}`);
+      setClosedDates((prev) => prev.filter((closedDate) => closedDate.date !== date));
+      showToast('Tanggal berhasil dibuka kembali');
     },
     [showToast]
   );
@@ -765,7 +1019,8 @@ export function SalonProvider({ children }) {
 
   const signOutAdmin = useCallback(async () => {
     if (isSupabaseConfigured && supabase) {
-      await supabase.auth.signOut();
+      const { error } = await supabase.auth.signOut();
+      if (error) throw error;
     }
     setSession(null);
     showToast('Berhasil keluar dari sesi Admin', 'info');
@@ -773,7 +1028,9 @@ export function SalonProvider({ children }) {
 
   const metrics = useMemo(() => {
     const total = reservations.length;
-    const menunggu = reservations.filter((r) => r.status === 'Menunggu').length;
+    const menunggu = reservations.filter(
+      (r) => r.status === 'Menunggu' || r.status === 'Menunggu Konfirmasi Harga'
+    ).length;
     const dikonfirmasi = reservations.filter((r) => r.status === 'Dikonfirmasi').length;
     const selesai = reservations.filter((r) => r.status === 'Selesai').length;
     return { total, menunggu, dikonfirmasi, selesai };
@@ -794,9 +1051,11 @@ export function SalonProvider({ children }) {
     reservations,
     staff,
     schedules,
+    closedDates,
     todayAssignments,
     adminProfile,
     notifications,
+    bookingAlert,
     metrics,
     unreadCount,
     toast,
@@ -807,6 +1066,11 @@ export function SalonProvider({ children }) {
     createReservation,
     updateReservation,
     updateReservationStatus,
+    confirmReservationPrice,
+    rejectReservation,
+    rescheduleRejectedBooking,
+    addClosedDate,
+    deleteClosedDate,
     addTreatment,
     updateTreatment,
     deleteTreatment,

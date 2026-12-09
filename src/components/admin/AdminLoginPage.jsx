@@ -2,29 +2,23 @@ import React, { useState } from 'react';
 import { motion } from 'framer-motion';
 import {
   AlertCircle,
-  ChevronLeft,
+  Eye,
+  EyeOff,
   Loader2,
   Lock,
   Mail,
   ShieldCheck,
-  Sparkles,
 } from 'lucide-react';
 import { BrandLogo } from '../common/BrandLogo';
-import { SilkBottomWave, SilkTopWave } from '../common/SilkWaves';
 import { useSalon } from '../../context/SalonContext';
 
-export function AdminLoginPage({ onBackToCustomer }) {
+export function AdminLoginPage() {
   const { signInAdmin, isSupabaseConfigured } = useSalon();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [loading, setLoading] = useState(false);
-
-  const handleDemoAutoFill = () => {
-    setEmail('admin@hanslashnails.com');
-    setPassword('AdminHans2026!');
-    setErrorMsg('');
-  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -47,20 +41,9 @@ export function AdminLoginPage({ onBackToCustomer }) {
   };
 
   return (
-    <div className="relative min-h-screen bg-[#FDF2F5] flex flex-col justify-between overflow-hidden">
-      <SilkTopWave className="absolute top-0 left-0 right-0 z-0 opacity-85" />
-
-      <div className="relative z-10 px-5 pt-5">
-        <button
-          type="button"
-          onClick={onBackToCustomer}
-          className="inline-flex items-center gap-1.5 rounded-full bg-white/80 border border-[#F3C6D3] px-3 py-1.5 text-[12px] font-semibold text-[#882D49] hover:bg-[#FCE4EC] transition-colors cursor-pointer"
-        >
-          <ChevronLeft className="w-4 h-4" />
-          <span>Kembali ke Beranda</span>
-        </button>
-
-        <div className="mt-6 flex flex-col items-center text-center">
+    <div className="admin-surface relative flex min-h-screen flex-col justify-center overflow-hidden py-8 sm:py-12">
+      <div className="relative z-10 mx-auto w-full max-w-xl px-5 sm:px-7">
+        <div className="mb-6 flex flex-col items-center text-center sm:mb-8">
           <BrandLogo align="center" size="lg" />
           <div className="mt-4 inline-flex items-center gap-1.5 rounded-full bg-[#FCE4EC] border border-[#F3C6D3] px-3.5 py-1 text-[11.5px] font-bold text-[#882D49]">
             <ShieldCheck className="w-3.5 h-3.5" />
@@ -88,21 +71,16 @@ export function AdminLoginPage({ onBackToCustomer }) {
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="mt-6 tactile-card rounded-3xl p-5 space-y-4">
-          <div className="flex items-center justify-between">
-            <span className="font-serif-brand text-[15px] font-bold text-[#2D1820]">
-              Kredensial Admin
-            </span>
-            <motion.button
-              type="button"
-              whileTap={{ scale: 0.95 }}
-              onClick={handleDemoAutoFill}
-              className="inline-flex items-center gap-1 rounded-full bg-[#FCE4EC] hover:bg-[#FAD2E0] border border-[#F3C6D3] px-3 py-1 text-[11px] font-bold text-[#882D49] cursor-pointer transition-colors"
-            >
-              <Sparkles className="w-3 h-3" />
-              <span>Demo Auto-Fill</span>
-            </motion.button>
-          </div>
+        <motion.form
+          onSubmit={handleSubmit}
+          initial={{ opacity: 0, y: 12 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.35 }}
+          className="tactile-card space-y-4 rounded-3xl border border-[#F4D0DC] bg-white/95 p-5 shadow-[0_14px_36px_-10px_rgba(136,45,73,0.1)] sm:p-7"
+        >
+          <span className="font-serif-brand text-[15px] font-bold text-[#2D1820]">
+            Kredensial Admin
+          </span>
 
           <div>
             <label className="flex items-center gap-2 text-[12.5px] font-semibold text-[#2D1820] mb-1.5">
@@ -123,13 +101,24 @@ export function AdminLoginPage({ onBackToCustomer }) {
               <Lock className="w-4 h-4 text-[#882D49]" />
               <span>Password</span>
             </label>
-            <input
-              type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="••••••••"
-              className="w-full rounded-xl bg-[#FCE9F0] border border-[#F3C6D3] px-3.5 py-2.5 text-[13.5px] text-[#2D1820] focus:outline-none focus:ring-2 focus:ring-[#C85A7C]/40 focus:bg-white transition-all"
-            />
+            <div className="relative">
+              <input
+                type={showPassword ? 'text' : 'password'}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="••••••••"
+                className="w-full rounded-xl bg-[#FCE9F0] border border-[#F3C6D3] px-3.5 py-2.5 pr-11 text-[13.5px] text-[#2D1820] focus:outline-none focus:ring-2 focus:ring-[#C85A7C]/40 focus:bg-white transition-all"
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword((visible) => !visible)}
+                aria-label={showPassword ? 'Sembunyikan password' : 'Tampilkan password'}
+                aria-pressed={showPassword}
+                className="absolute inset-y-0 right-0 flex items-center px-3 text-[#882D49] hover:text-[#C85A7A] focus:outline-none focus:ring-2 focus:ring-inset focus:ring-[#C85A7C]/40 rounded-r-xl"
+              >
+                {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+              </button>
+            </div>
           </div>
 
           {errorMsg && (
@@ -154,10 +143,8 @@ export function AdminLoginPage({ onBackToCustomer }) {
               <span>Masuk Admin</span>
             )}
           </motion.button>
-        </form>
+        </motion.form>
       </div>
-
-      <SilkBottomWave className="mt-8 opacity-90" />
     </div>
   );
 }

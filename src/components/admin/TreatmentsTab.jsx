@@ -2,7 +2,6 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import {
   AlertCircle,
-  Calendar,
   Clock,
   ImagePlus,
   Loader2,
@@ -15,7 +14,7 @@ import {
   X,
 } from 'lucide-react';
 import { AssetImage } from '../common/AssetImage';
-import { SilkTopWave } from '../common/SilkWaves';
+import { CustomDatePicker } from '../common/CustomDatePicker';
 import { useSalon } from '../../context/SalonContext';
 import { ASSET_IMAGES } from '../../data/initialData';
 import {
@@ -149,11 +148,12 @@ function WalkInBookingView({ onBack }) {
   };
 
   return (
-    <form onSubmit={handleSubmit} className="relative px-5 pt-4 pb-8 space-y-4 overflow-hidden">
-      <SilkTopWave className="absolute top-6 left-0 right-0 z-0 opacity-65" />
-
-      <div className="relative z-10 space-y-4">
-        <div className="flex items-start justify-between gap-2">
+    <form
+      onSubmit={handleSubmit}
+      className="relative mx-auto w-full max-w-4xl px-5 pt-4 pb-8 sm:px-7 lg:px-10 lg:pt-8"
+    >
+      <div className="relative z-10 space-y-4 md:grid md:grid-cols-2 md:items-start md:gap-4 md:space-y-0">
+        <div className="flex items-start justify-between gap-2 md:col-span-2">
           <div>
             <h1 className="font-serif-brand text-[24px] font-bold text-[#882D49]">
               Booking Treatment
@@ -180,7 +180,7 @@ function WalkInBookingView({ onBack }) {
         </div>
 
         {/* Category Banner */}
-        <div className="tactile-pink-card rounded-2xl p-3">
+        <div className="tactile-pink-card rounded-2xl p-3 md:col-span-2">
           <div className="w-full h-[136px] rounded-xl overflow-hidden border border-[#F3C6D3] bg-white">
             <AssetImage
               src={bannerImg}
@@ -206,7 +206,7 @@ function WalkInBookingView({ onBack }) {
         </div>
 
         {/* Radio Types */}
-        <div>
+        <div className="md:col-span-2">
           <h3 className="font-serif-brand text-[17px] font-bold text-[#2D1820] mb-2">
             Pilih Jenis {category}
           </h3>
@@ -267,23 +267,21 @@ function WalkInBookingView({ onBack }) {
         {/* Date */}
         <div>
           <label className="flex items-center gap-2 text-[13px] font-semibold text-[#2D1820] mb-1">
-            <Calendar className="w-4 h-4 text-[#882D49]" />
             <span>Tanggal Booking</span>
           </label>
-          <input
-            type="date"
-            min={today}
+          <CustomDatePicker
             value={date}
-            onChange={(e) => {
-              setDate(e.target.value);
+            onChange={(newDate) => {
+              setDate(newDate);
               setSelectedSlot('');
             }}
-            className="w-full rounded-xl bg-[#FCE9F0] border border-[#F3C6D3] px-3.5 py-2.5 text-[13px] text-[#2D1820]"
+            disablePastDates
+            ariaLabel="Tanggal Booking"
           />
         </div>
 
         {/* Time Slot Grid — booked slots marked #E9407A */}
-        <div>
+        <div className="md:col-span-2">
           <div className="flex items-center justify-between mb-1.5">
             <label className="flex items-center gap-2 text-[13px] font-semibold text-[#2D1820]">
               <Clock className="w-4 h-4 text-[#882D49]" />
@@ -382,13 +380,13 @@ function WalkInBookingView({ onBack }) {
         </div>
 
         {errorMsg && (
-          <div className="rounded-xl bg-red-50 border border-red-200 px-3 py-2 flex items-center gap-2 text-[12px] text-red-700">
+          <div className="rounded-xl bg-red-50 border border-red-200 px-3 py-2 flex items-center gap-2 text-[12px] text-red-700 md:col-span-2">
             <AlertCircle className="w-4 h-4 shrink-0" />
             <span>{errorMsg}</span>
           </div>
         )}
 
-        <div className="pt-1 flex gap-2.5">
+        <div className="pt-1 flex gap-2.5 md:col-span-2">
           <button
             type="button"
             onClick={onBack}
@@ -475,9 +473,7 @@ export function TreatmentsTab({ mode, onChangeMode }) {
   }
 
   return (
-    <div className="relative px-5 pt-4 pb-6 overflow-hidden">
-      <SilkTopWave className="absolute top-6 left-0 right-0 z-0 opacity-65" />
-
+    <div className="relative mx-auto w-full max-w-[1400px] px-5 pt-4 pb-8 sm:px-7 lg:px-10 lg:pt-8">
       <div className="relative z-10">
         <div>
           <h1 className="font-serif-brand text-[25px] font-bold text-[#882D49]">Treatment</h1>
@@ -536,7 +532,7 @@ export function TreatmentsTab({ mode, onChangeMode }) {
         </div>
 
         {/* Treatment Cards */}
-        <div className="mt-4 space-y-3">
+        <div className="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
           {visibleList.map((item) => {
             const isNails = item.category === 'Nails';
             return (
@@ -604,7 +600,7 @@ export function TreatmentsTab({ mode, onChangeMode }) {
         <div className="fixed inset-0 z-50 bg-black/30 backdrop-blur-[1px] flex items-center justify-center p-4">
           <form
             onSubmit={handleSaveModal}
-            className="w-full max-w-[360px] rounded-2xl bg-[#FDF2F5] border border-[#F3C6D3] p-5 shadow-2xl space-y-3"
+            className="max-h-[calc(100dvh-2rem)] w-full max-w-[360px] overflow-y-auto rounded-2xl border border-[#F4D0DC] bg-white p-5 shadow-2xl space-y-3"
           >
             <div className="flex items-center justify-between">
               <h3 className="font-serif-brand text-[18px] font-bold text-[#882D49]">
@@ -689,7 +685,7 @@ export function TreatmentsTab({ mode, onChangeMode }) {
       {/* Delete Confirmation Modal */}
       {confirmDeleteId && (
         <div className="fixed inset-0 z-50 bg-black/30 backdrop-blur-[1px] flex items-center justify-center p-4">
-          <div className="w-full max-w-[330px] rounded-2xl bg-[#FDF2F5] border border-[#F3C6D3] p-5 shadow-2xl text-center">
+          <div className="max-h-[calc(100dvh-2rem)] w-full max-w-[330px] overflow-y-auto rounded-2xl border border-[#F4D0DC] bg-white p-5 shadow-2xl text-center">
             <h3 className="font-serif-brand text-[18px] font-bold text-[#882D49]">
               Hapus Treatment?
             </h3>

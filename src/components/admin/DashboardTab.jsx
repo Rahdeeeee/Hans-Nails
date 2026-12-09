@@ -9,16 +9,37 @@ import {
   Clock,
   Heart,
   Hourglass,
+  BellRing,
+  X,
 } from 'lucide-react';
 import { AssetImage } from '../common/AssetImage';
-import { SilkTopWave } from '../common/SilkWaves';
 import { useSalon } from '../../context/SalonContext';
 import { ASSET_IMAGES } from '../../data/initialData';
 
 export function DashboardTab({ onSeeAllReservations, onSelectReservation, onFilterStatus }) {
-  const { metrics, reservations, todayAssignments } = useSalon();
+  const { metrics, reservations, todayAssignments, showToast } = useSalon();
+  const [notificationPermission, setNotificationPermission] = React.useState(() =>
+    typeof window !== 'undefined' && 'Notification' in window
+      ? window.Notification.permission
+      : 'unsupported'
+  );
+  const [permissionBannerDismissed, setPermissionBannerDismissed] = React.useState(false);
 
   const recentReservations = reservations.slice(0, 4);
+
+  const enableBrowserNotifications = async () => {
+    try {
+      const permission = await window.Notification.requestPermission();
+      setNotificationPermission(permission);
+      if (permission === 'granted') {
+        showToast('Notifikasi browser berhasil diaktifkan.');
+      } else if (permission === 'denied') {
+        showToast('Izin notifikasi ditolak. Ubah izin situs melalui pengaturan browser.', 'info');
+      }
+    } catch (error) {
+      showToast(`Gagal meminta izin notifikasi: ${error.message}`, 'info');
+    }
+  };
 
   const metricCards = [
     {
@@ -28,10 +49,10 @@ export function DashboardTab({ onSeeAllReservations, onSelectReservation, onFilt
       filter: 'Semua',
     },
     {
-      label: 'Menunggu',
+      label: 'Menunggu Harga',
       value: metrics.menunggu,
       Icon: Hourglass,
-      filter: 'Menunggu',
+      filter: 'Menunggu Semua',
     },
     {
       label: 'Dikonfirmasi',
@@ -48,10 +69,34 @@ export function DashboardTab({ onSeeAllReservations, onSelectReservation, onFilt
   ];
 
   return (
-    <div className="relative px-5 pt-4 pb-6 overflow-hidden">
-      <SilkTopWave className="absolute top-8 left-0 right-0 z-0 opacity-70" />
-
+    <div className="relative mx-auto w-full max-w-[1400px] px-5 pt-4 pb-8 sm:px-7 lg:px-10 lg:pt-8">
       <div className="relative z-10">
+        {notificationPermission === 'default' && !permissionBannerDismissed && (
+          <div className="mb-4 flex items-start gap-3 rounded-2xl border border-[#F0B8CA] bg-white/90 p-3.5 shadow-sm sm:items-center">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#FCE4EC] text-[#882D49]">
+              <BellRing className="h-4 w-4" />
+            </div>
+            <p className="flex-1 text-[12px] leading-snug text-[#5C3A45]">
+              Aktifkan notifikasi browser agar tetap mendapat peringatan saat tab diminimalkan.
+            </p>
+            <button
+              type="button"
+              onClick={enableBrowserNotifications}
+              className="shrink-0 rounded-xl bg-[#882D49] px-3 py-2 text-[11px] font-bold text-white transition-colors hover:bg-[#6E223B]"
+            >
+              Aktifkan Notifikasi
+            </button>
+            <button
+              type="button"
+              onClick={() => setPermissionBannerDismissed(true)}
+              aria-label="Tutup pengingat notifikasi browser"
+              className="shrink-0 rounded-full p-1 text-[#8E6573] hover:bg-[#FCE4EC]"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        )}
+
         {/* Greeting */}
         <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}>
           <h1 className="font-serif-brand text-[25px] font-bold text-[#882D49]">Dashboard</h1>
@@ -62,7 +107,7 @@ export function DashboardTab({ onSeeAllReservations, onSelectReservation, onFilt
         </motion.div>
 
         {/* 2x2 Metric Grid */}
-        <div className="mt-4 grid grid-cols-2 gap-3">
+        <div className="mt-4 grid grid-cols-2 gap-3 md:grid-cols-4 lg:mt-6 lg:gap-4">
           {metricCards.map(({ label, value, Icon, filter }, idx) => (
             <motion.button
               key={label}
@@ -85,6 +130,7 @@ export function DashboardTab({ onSeeAllReservations, onSelectReservation, onFilt
           ))}
         </div>
 
+        <div className="lg:grid lg:grid-cols-2 lg:gap-8">
         {/* Reservasi Terbaru */}
         <section className="mt-6">
           <div className="flex items-center justify-between mb-3">
@@ -112,7 +158,7 @@ export function DashboardTab({ onSeeAllReservations, onSelectReservation, onFilt
               const isNails = res.category === 'Nails';
               const thumb = isNails ? ASSET_IMAGES.nailsCard : ASSET_IMAGES.eyelashCard;
               const badgeClass =
-                res.status === 'Menunggu'
+                res.status === 'Menunggu' || res.status === 'Menunggu Konfirmasi Harga'
                   ? 'bg-[#FDE68A] text-[#92400E]'
                   : res.status === 'Dikonfirmasi'
                     ? 'bg-[#C8E6C9] text-[#2E7D32]'
@@ -146,7 +192,7 @@ export function DashboardTab({ onSeeAllReservations, onSelectReservation, onFilt
                     </div>
                   </div>
                   <span
-                    className={`shrink-0 rounded-full px-3 py-1 text-[11px] font-bold ${badgeClass}`}
+                    className={`max-w-[120px] shrink-0 rounded-full px-2.5 py-1 text-center text-[10px] font-bold leading-tight sm:max-w-none sm:px-3 sm:text-[11px] ${badgeClass}`}
                   >
                     {res.status}
                   </span>
@@ -184,6 +230,7 @@ export function DashboardTab({ onSeeAllReservations, onSelectReservation, onFilt
             ))}
           </div>
         </section>
+        </div>
       </div>
     </div>
   );

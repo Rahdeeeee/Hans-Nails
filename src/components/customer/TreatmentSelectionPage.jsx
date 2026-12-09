@@ -11,7 +11,13 @@ export function TreatmentSelectionPage({ category, initialSelectedId, onBack, on
   const reduceMotion = useReducedMotion();
 
   const categoryTreatments = useMemo(
-    () => treatments.filter((t) => t.category === category && t.active !== false),
+    () =>
+      treatments.filter(
+        (treatment) =>
+          treatment.category === category &&
+          treatment.active !== false &&
+          !/(remove|retouch)/i.test(treatment.name || '')
+      ),
     [treatments, category]
   );
 
@@ -29,8 +35,11 @@ export function TreatmentSelectionPage({ category, initialSelectedId, onBack, on
     categoryTreatments.find((t) => t.id === selectedId) || categoryTreatments[0];
 
   const minPrice = useMemo(() => {
-    if (categoryTreatments.length === 0) return category === 'Nails' ? 70000 : 150000;
-    return Math.min(...categoryTreatments.map((t) => Number(t.price) || 0));
+    const primaryTreatments = categoryTreatments.filter(
+      (treatment) => !/(remove|retouch)/i.test(treatment.name || '')
+    );
+    if (primaryTreatments.length === 0) return category === 'Nails' ? 45000 : 110000;
+    return Math.min(...primaryTreatments.map((treatment) => Number(treatment.price) || 0));
   }, [categoryTreatments, category]);
 
   const isNails = category === 'Nails';
@@ -81,7 +90,7 @@ export function TreatmentSelectionPage({ category, initialSelectedId, onBack, on
               <p className="mt-1 text-xs text-[#685B5D]">{tagline}</p>
             </div>
             <span className="shrink-0 rounded-full bg-[#C85A7C] px-3 py-1.5 text-[11px] font-semibold text-white">
-              Start From {formatRupiah(minPrice)}
+              Mulai {formatRupiah(minPrice)}
             </span>
           </div>
         </motion.div>
@@ -134,14 +143,19 @@ export function TreatmentSelectionPage({ category, initialSelectedId, onBack, on
                           {item.name}
                         </p>
                         {item.description && (
-                          <p className="text-[11px] text-[#7A4B5A] line-clamp-1 mt-0.5">
+                          <p className="mt-0.5 line-clamp-2 text-[11px] leading-relaxed text-[#7A4B5A]">
                             {item.description}
                           </p>
+                        )}
+                        {item.retention && item.retention.trim() !== '-' && (
+                          <span className="mt-1.5 inline-flex rounded-full bg-[#FCE4EC] px-2 py-0.5 text-[10px] font-semibold text-[#882D49]">
+                            Tahan {item.retention}
+                          </span>
                         )}
                       </div>
                     </div>
                     <span className="max-w-[48%] shrink-0 text-right text-[11px] font-semibold leading-snug text-[#882D49]">
-                      {formatRupiah(item.price)}
+                      Mulai {formatRupiah(item.price)}
                     </span>
                   </motion.button>
                 );

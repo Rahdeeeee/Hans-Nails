@@ -27,7 +27,7 @@ import {
 } from '../../utils/formatters';
 
 export function BookingFormPage({ treatment, onBack, onSuccess }) {
-  const { closedDates, fetchBookedSlotsForDate, createCustomerBooking } = useSalon();
+  const { closedDates, treatments, fetchBookedSlotsForDate, createCustomerBooking } = useSalon();
   const reduceMotion = useReducedMotion();
   const today = useMemo(() => getTodayISO(), []);
   const slots = useMemo(() => getSlotsForCategory(treatment.category), [treatment.category]);
@@ -45,6 +45,7 @@ export function BookingFormPage({ treatment, onBack, onSuccess }) {
 
   const [customerName, setCustomerName] = useState('');
   const [phone, setPhone] = useState('');
+  const [selectedAddOnIds, setSelectedAddOnIds] = useState([]);
   const [date, setDate] = useState(today);
   const [selectedSlot, setSelectedSlot] = useState('');
   const [bookedSlotsForDate, setBookedSlotsForDate] = useState([]);
@@ -58,6 +59,16 @@ export function BookingFormPage({ treatment, onBack, onSuccess }) {
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const fileInputRef = useRef(null);
+  const bookingAddOns = useMemo(
+    () =>
+      treatments.filter(
+        (item) =>
+          item.category === treatment.category &&
+          item.active !== false &&
+          /(remove|retouch)/i.test(item.name || '')
+      ),
+    [treatments, treatment.category]
+  );
 
   useEffect(() => {
     if (!closedDateSet.has(date)) return;
@@ -142,6 +153,28 @@ export function BookingFormPage({ treatment, onBack, onSuccess }) {
     setSelectedSlot('');
   };
 
+  const toggleEyelashStyle = (style) => {
+    const styleNote = `${style} (Gratis)`;
+    setNotes((currentNotes) => {
+      const currentParts = currentNotes
+        .split(' • ')
+        .map((part) => part.trim())
+        .filter(Boolean);
+      if (currentParts.includes(styleNote)) {
+        return currentParts.filter((part) => part !== styleNote).join(' • ');
+      }
+      return [...currentParts, styleNote].join(' • ');
+    });
+  };
+
+  const toggleAddOn = (addOnId) => {
+    setSelectedAddOnIds((currentIds) =>
+      currentIds.includes(addOnId)
+        ? currentIds.filter((id) => id !== addOnId)
+        : [...currentIds, addOnId]
+    );
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (customerName.trim().length < 2) {
@@ -179,6 +212,7 @@ export function BookingFormPage({ treatment, onBack, onSuccess }) {
         phone: phone.trim(),
         category: treatment.category,
         treatmentId: treatment.id,
+        treatmentIds: [treatment.id, ...selectedAddOnIds],
         treatmentName: treatment.name,
         basePrice: treatment.price,
         date,
@@ -266,8 +300,18 @@ export function BookingFormPage({ treatment, onBack, onSuccess }) {
                 {treatment.name}
               </p>
               <p className="text-[12px] font-semibold text-[#882D49]">
-                Harga Pokok • Start From {formatRupiah(treatment.price)} • {treatment.durationLabel}
+                Mulai {formatRupiah(treatment.price)} • {treatment.durationLabel}
               </p>
+              {treatment.retention && treatment.retention.trim() !== '-' && (
+                <span className="mt-1 inline-flex rounded-full bg-[#FCE4EC] px-2 py-0.5 text-[10px] font-semibold text-[#882D49]">
+                  Tahan {treatment.retention}
+                </span>
+              )}
+              {treatment.description && (
+                <p className="mt-1 line-clamp-2 text-[11px] leading-relaxed text-[#685B5D]">
+                  {treatment.description}
+                </p>
+              )}
             </div>
           </div>
           <motion.button
@@ -281,6 +325,51 @@ export function BookingFormPage({ treatment, onBack, onSuccess }) {
             <X className="w-5 h-5" />
           </motion.button>
         </motion.div>
+
+        {bookingAddOns.length > 0 && (
+          <fieldset className="md:col-span-2">
+            <legend className="mb-2 text-[13px] font-semibold text-[#2D1820]">
+              Tambahan Remove / Retouch (Opsional)
+            </legend>
+            <div className="grid gap-2 sm:grid-cols-2">
+              {bookingAddOns.map((addOn) => {
+                const isSelected = selectedAddOnIds.includes(addOn.id);
+                return (
+                  <label
+                    key={addOn.id}
+                    className={`flex cursor-pointer items-start gap-3 rounded-xl border p-3 transition-colors ${
+                      isSelected
+                        ? 'border-[#882D49] bg-[#FFF8FA]'
+                        : 'border-[#F4D0DC] bg-white hover:bg-[#FFF8FA]'
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={isSelected}
+                      onChange={() => toggleAddOn(addOn.id)}
+                      className="mt-0.5 h-4 w-4 accent-[#882D49]"
+                    />
+                    <span className="min-w-0 flex-1">
+                      <span className="flex items-start justify-between gap-2">
+                        <span className="text-[12.5px] font-semibold text-[#2D1820]">
+                          {addOn.name}
+                        </span>
+                        <span className="shrink-0 text-[11px] font-bold text-[#882D49]">
+                          + {formatRupiah(addOn.price)}
+                        </span>
+                      </span>
+                      {addOn.description && (
+                        <span className="mt-1 block text-[11px] leading-relaxed text-[#685B5D]">
+                          {addOn.description}
+                        </span>
+                      )}
+                    </span>
+                  </label>
+                );
+              })}
+            </div>
+          </fieldset>
+        )}
 
         {/* Nama */}
         <div>
@@ -451,16 +540,44 @@ export function BookingFormPage({ treatment, onBack, onSuccess }) {
 
         {/* Catatan Tambahan (Opsional) */}
         <div>
+          {treatment.category === 'Eyelash' && (
+            <div className="mb-3">
+              <p className="mb-1.5 text-[12px] font-semibold text-[#5C3A45]">
+                Pilih style (opsional, gratis)
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {['Cat Eye', 'Open Eye'].map((style) => {
+                  const styleNote = `${style} (Gratis)`;
+                  const isSelected = notes.split(' • ').includes(styleNote);
+                  return (
+                    <button
+                      key={style}
+                      type="button"
+                      aria-pressed={isSelected}
+                      onClick={() => toggleEyelashStyle(style)}
+                      className={`rounded-full border px-3 py-1.5 text-[11px] font-semibold transition-colors ${
+                        isSelected
+                          ? 'border-[#882D49] bg-[#882D49] text-white'
+                          : 'border-[#E8B8C6] bg-white text-[#882D49] hover:bg-[#FFF8FA]'
+                      }`}
+                    >
+                      {style} (Gratis)
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
           <label className="flex items-center gap-2 text-[13.5px] font-semibold text-[#2D1820] mb-1.5">
             <MessageSquare className="w-4 h-4 text-[#882D49]" />
             <span>Catatan Tambahan (Opsional)</span>
           </label>
-          <input
-            type="text"
+          <textarea
+            rows={2}
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
             placeholder="Tuliskan permintaan desain jika ada..."
-            className="w-full rounded-xl border border-[#F4D0DC] bg-white px-3.5 py-2.5 text-[13.5px] text-[#22191B] placeholder:text-[#9C8D8F] transition-all focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#C85A7C]/40 tactile-pill"
+            className="w-full resize-y rounded-xl border border-[#F4D0DC] bg-white px-3.5 py-2.5 text-[13.5px] text-[#22191B] placeholder:text-[#9C8D8F] transition-all focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#C85A7C]/40 tactile-pill"
           />
         </div>
 

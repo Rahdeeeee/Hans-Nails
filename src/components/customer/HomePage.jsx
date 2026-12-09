@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
-import { ArrowRight, BadgeCheck, Clock3, Heart, Sparkles } from 'lucide-react';
+import { ArrowRight, BadgeCheck, Clock3, Heart, Instagram, Sparkles } from 'lucide-react';
 import { BrandLogo } from '../common/BrandLogo';
 import { AssetImage } from '../common/AssetImage';
 import { useSalon } from '../../context/SalonContext';
@@ -107,6 +107,18 @@ export function HomePage({ onSelectCategory, onCheckLastBooking }) {
               )}
             </div>
           </motion.article>
+
+          <div className="flex justify-end">
+            <a
+              href="https://www.instagram.com/hans.lashnails/"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 rounded-full border border-[#F4D0DC] bg-white px-3 py-2 text-[11px] font-semibold text-[#882D49] transition-colors hover:bg-[#FFF8FA]"
+            >
+              <Instagram className="h-4 w-4" />
+              @hans.lashnails
+            </a>
+          </div>
 
           <section aria-labelledby="categories-heading">
             <div className="mb-3 flex items-baseline justify-between">

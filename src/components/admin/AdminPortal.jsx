@@ -52,6 +52,31 @@ export function AdminPortal() {
     (activeTab === 'lainnya' && moreSubView !== 'menu') ||
     activeTab !== 'dashboard';
 
+  const activePageTitle = (() => {
+    if (activeTab === 'lainnya') {
+      return (
+        {
+          profile: 'Profil Admin',
+          password: 'Ubah Password',
+          settings: 'Pengaturan',
+          about: 'Tentang Aplikasi',
+        }[moreSubView] || 'Lainnya'
+      );
+    }
+    if (activeTab === 'reservasi' && reservationMode === 'detail') return 'Detail Reservasi';
+    if (activeTab === 'reservasi' && reservationMode === 'edit') return 'Edit Reservasi';
+    if (activeTab === 'treatment' && treatmentMode === 'walkin') return 'Booking Walk-In';
+    if (activeTab === 'staff' && staffMode === 'schedule') return 'Jadwal Staff';
+
+    return {
+      dashboard: 'Dashboard',
+      reservasi: 'Reservasi',
+      treatment: 'Treatment',
+      staff: 'Staff',
+      lainnya: 'Lainnya',
+    }[activeTab] || 'Admin';
+  })();
+
   const handleBack = () => {
     if (activeTab === 'reservasi') {
       if (reservationMode === 'edit') {
@@ -407,6 +432,7 @@ export function AdminPortal() {
   return (
     <AdminLayout
       activeTab={activeTab}
+      pageTitle={activePageTitle}
       onTabChange={handleTabChange}
       canGoBack={canGoBack}
       onBack={handleBack}

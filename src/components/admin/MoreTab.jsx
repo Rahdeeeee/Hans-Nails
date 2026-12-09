@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import {
+  Camera,
   ChevronRight,
   CircleUserRound,
   Info,
@@ -11,32 +12,132 @@ import {
   RotateCcw,
   Settings,
   Sparkles,
+  Trash2,
   User,
   UserCog,
 } from 'lucide-react';
 import { useSalon } from '../../context/SalonContext';
-import { ADMIN_WHATSAPP_NUMBER } from '../../config/constants';
 import { supabase } from '../../lib/supabase';
 import { ClosedDatesManager } from './ClosedDatesManager';
+
+const MAX_ADMIN_AVATAR_SIZE = 2 * 1024 * 1024;
+const ADMIN_AVATAR_MIME_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 
 function AdminProfileView({ onSaved }) {
   const { adminProfile, updateAdminProfile } = useSalon();
   const [fullName, setFullName] = useState(adminProfile.fullName);
   const [email, setEmail] = useState(adminProfile.email);
   const [whatsapp, setWhatsapp] = useState(adminProfile.whatsapp);
+  const [avatarFile, setAvatarFile] = useState(null);
+  const [avatarPreview, setAvatarPreview] = useState(null);
+  const [formError, setFormError] = useState('');
+  const [isSaving, setIsSaving] = useState(false);
+  const [isRemovingAvatar, setIsRemovingAvatar] = useState(false);
+  const avatarInputRef = useRef(null);
 
-  const handleSubmit = (e) => {
+  useEffect(() => {
+    setFullName(adminProfile.fullName);
+    setEmail(adminProfile.email);
+    setWhatsapp(adminProfile.whatsapp);
+  }, [adminProfile.fullName, adminProfile.email, adminProfile.whatsapp]);
+
+  useEffect(() => {
+    if (!avatarFile) {
+      setAvatarPreview(null);
+      return undefined;
+    }
+
+    const previewUrl = URL.createObjectURL(avatarFile);
+    setAvatarPreview(previewUrl);
+    return () => URL.revokeObjectURL(previewUrl);
+  }, [avatarFile]);
+
+  const clearAvatarSelection = () => {
+    setAvatarFile(null);
+    if (avatarInputRef.current) avatarInputRef.current.value = '';
+  };
+
+  const handleAvatarChange = (event) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+
+    if (!ADMIN_AVATAR_MIME_TYPES.includes(file.type)) {
+      setFormError('Foto profil harus berformat JPG, PNG, atau WebP.');
+      event.target.value = '';
+      return;
+    }
+    if (file.size > MAX_ADMIN_AVATAR_SIZE) {
+      setFormError('Ukuran foto profil maksimal 2 MB.');
+      event.target.value = '';
+      return;
+    }
+
+    setFormError('');
+    setAvatarFile(file);
+  };
+
+  const handleSubmit = async (e) => {
     e.preventDefault();
-    updateAdminProfile({
-      fullName: fullName.trim() || 'Admin Hans Lash & Nails',
-      email: email.trim() || 'admin@hanslashnails.com',
-      whatsapp: whatsapp.trim() || ADMIN_WHATSAPP_NUMBER,
-    });
-    if (onSaved) onSaved();
+    const trimmedName = fullName.trim();
+    const trimmedEmail = email.trim();
+    const trimmedWhatsapp = whatsapp.trim();
+    if (!trimmedName || !trimmedEmail || !trimmedWhatsapp) {
+      setFormError('Nama lengkap, email, dan nomor WhatsApp wajib diisi.');
+      return;
+    }
+
+    setFormError('');
+    setIsSaving(true);
+    try {
+      const saved = await updateAdminProfile(
+        {
+          fullName: trimmedName,
+          email: trimmedEmail,
+          whatsapp: trimmedWhatsapp,
+        },
+        avatarFile
+      );
+      if (!saved) {
+        setFormError('Perubahan belum tersimpan. Periksa notifikasi dan coba lagi.');
+        return;
+      }
+
+      clearAvatarSelection();
+      if (onSaved) onSaved();
+    } catch (error) {
+      setFormError(error.message || 'Gagal menyimpan profil admin.');
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleRemoveAvatar = async () => {
+    setFormError('');
+    if (!adminProfile.avatarUrl) {
+      clearAvatarSelection();
+      return;
+    }
+
+    setIsRemovingAvatar(true);
+    try {
+      const removed = await updateAdminProfile({ avatarUrl: null });
+      if (!removed) {
+        setFormError('Foto profil belum berhasil dihapus. Coba lagi.');
+        return;
+      }
+      clearAvatarSelection();
+    } catch (error) {
+      setFormError(error.message || 'Gagal menghapus foto profil.');
+    } finally {
+      setIsRemovingAvatar(false);
+    }
   };
 
   return (
-    <form onSubmit={handleSubmit} className="mx-auto w-full max-w-3xl px-5 pt-4 pb-8 space-y-4 sm:px-7 lg:pt-8">
+    <form
+      onSubmit={handleSubmit}
+      className="mx-auto w-full max-w-3xl space-y-4 px-5 pb-8 pt-4 sm:px-7 lg:pt-8"
+    >
       <div>
         <h1 className="font-serif-brand text-[25px] font-bold text-[#882D49]">Profil Admin</h1>
         <p className="text-[12.5px] font-semibold text-[#882D49]">
@@ -44,10 +145,61 @@ function AdminProfileView({ onSaved }) {
         </p>
       </div>
 
-      <div className="flex justify-center py-2">
-        <div className="w-24 h-24 rounded-full bg-gradient-to-br from-[#DA7998] to-[#B74D70] flex items-center justify-center text-white shadow-md border-4 border-white">
-          <CircleUserRound className="w-16 h-16 stroke-[1.5]" />
+      <div className="flex flex-col items-center gap-2 py-2">
+        <div className="relative h-24 w-24">
+          <div className="flex h-24 w-24 aspect-square items-center justify-center overflow-hidden rounded-full border-2 border-pink-200 bg-gradient-to-br from-[#DA7998] to-[#B74D70] text-white">
+            {(avatarPreview || (!avatarFile && adminProfile.avatarUrl)) ? (
+              <img
+                src={avatarPreview || adminProfile.avatarUrl}
+                alt="Foto profil admin"
+                className="h-full w-full aspect-square rounded-full object-cover"
+              />
+            ) : (
+              <CircleUserRound className="h-16 w-16 stroke-[1.5]" />
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={() => avatarInputRef.current?.click()}
+            aria-label="Ubah Foto"
+            title="Ubah Foto"
+            className="absolute bottom-0 right-0 flex h-8 w-8 items-center justify-center rounded-full border-2 border-white bg-[#882D49] text-white shadow"
+          >
+            <Camera className="h-4 w-4" />
+          </button>
         </div>
+        <input
+          ref={avatarInputRef}
+          type="file"
+          accept="image/jpeg,image/png,image/webp"
+          onChange={handleAvatarChange}
+          className="sr-only"
+        />
+        <div className="flex items-center gap-4">
+          <button
+            type="button"
+            onClick={() => avatarInputRef.current?.click()}
+            className="text-[12px] font-semibold text-[#882D49] hover:underline"
+          >
+            Ubah Foto
+          </button>
+          {(adminProfile.avatarUrl || avatarFile) && (
+            <button
+              type="button"
+              onClick={handleRemoveAvatar}
+              disabled={isRemovingAvatar || isSaving}
+              className="inline-flex items-center gap-1 text-[12px] font-semibold text-rose-700 hover:underline disabled:opacity-50"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              {isRemovingAvatar ? 'Menghapus...' : 'Hapus Foto'}
+            </button>
+          )}
+        </div>
+        {avatarFile && (
+          <p className="max-w-full truncate text-[11px] text-[#685B5D]">
+            Foto baru: {avatarFile.name}
+          </p>
+        )}
       </div>
 
       <div>
@@ -57,6 +209,7 @@ function AdminProfileView({ onSaved }) {
         </label>
         <input
           type="text"
+          required
           value={fullName}
           onChange={(e) => setFullName(e.target.value)}
           className="w-full rounded-xl bg-white border border-[#F3C6D3] px-3.5 py-2.5 text-[13.5px] font-semibold text-[#5C3A45]"
@@ -70,6 +223,7 @@ function AdminProfileView({ onSaved }) {
         </label>
         <input
           type="email"
+          required
           value={email}
           onChange={(e) => setEmail(e.target.value)}
           className="w-full rounded-xl bg-white border border-[#F3C6D3] px-3.5 py-2.5 text-[13.5px] font-semibold text-[#5C3A45]"
@@ -83,18 +237,26 @@ function AdminProfileView({ onSaved }) {
         </label>
         <input
           type="tel"
+          required
           value={whatsapp}
           onChange={(e) => setWhatsapp(e.target.value)}
           className="w-full rounded-xl bg-white border border-[#F3C6D3] px-3.5 py-2.5 text-[13.5px] font-semibold text-[#5C3A45]"
         />
       </div>
 
+      {formError && (
+        <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-[12px] text-rose-800">
+          {formError}
+        </p>
+      )}
+
       <motion.button
         type="submit"
         whileTap={{ scale: 0.98 }}
-        className="mt-2 w-full tactile-btn-rose text-white rounded-2xl py-3.5 font-serif-brand text-[16px] font-bold cursor-pointer"
+        disabled={isSaving || isRemovingAvatar}
+        className="mt-2 w-full cursor-pointer rounded-2xl py-3.5 font-serif-brand text-[16px] font-bold text-white tactile-btn-rose disabled:cursor-wait disabled:opacity-60"
       >
-        Simpan Perubahan
+        {isSaving ? 'Menyimpan...' : 'Simpan Perubahan'}
       </motion.button>
     </form>
   );

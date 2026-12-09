@@ -400,6 +400,7 @@ export const INITIAL_ADMIN_PROFILE = {
   fullName: 'Admin Hans Lash & Nails',
   email: 'admin@hanslashnails.com',
   whatsapp: ADMIN_WHATSAPP_NUMBER,
+  avatarUrl: null,
   salonName: 'Hans Lash & Nails',
   salonTagline: 'A cozy beauty salon dedicated to bringing out your natural beauty',
   promoText: 'Get 10% OFF for your first booking!',

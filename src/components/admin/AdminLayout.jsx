@@ -16,7 +16,6 @@ import {
   VolumeX,
   X,
 } from 'lucide-react';
-import { BrandLogo } from '../common/BrandLogo';
 import { useSalon } from '../../context/SalonContext';
 
 const NAV_TABS = [
@@ -45,6 +44,7 @@ function formatRelativeTime(createdAt, fallback) {
 export function AdminLayout({
   activeTab,
   onTabChange,
+  pageTitle,
   canGoBack,
   onBack,
   onOpenProfile,
@@ -57,6 +57,7 @@ export function AdminLayout({
   children,
 }) {
   const {
+    adminProfile,
     notifications,
     unreadCount,
     markNotificationRead,
@@ -71,10 +72,16 @@ export function AdminLayout({
 
   return (
     <div className="admin-surface relative flex min-h-screen flex-col pb-20 lg:pb-0">
-      <aside className="hidden lg:fixed lg:inset-y-0 lg:left-0 lg:z-40 lg:flex lg:w-64 lg:flex-col lg:border-r lg:border-[#F4D0DC] lg:bg-white/90 lg:px-5 lg:py-6 lg:backdrop-blur-md">
-        <BrandLogo align="left" size="md" />
+      <aside className="hidden lg:fixed lg:inset-y-0 lg:left-0 lg:z-40 lg:flex lg:w-64 lg:flex-col lg:border-r lg:border-[#F4D0DC] lg:bg-white/90 lg:backdrop-blur-md">
+        <div className="flex h-16 shrink-0 items-center border-b border-pink-100 px-5">
+          <img
+            src="/images/Logo-transparent.webp"
+            alt="Hans Lash & Nails"
+            className="h-10 w-auto shrink-0 object-contain mix-blend-multiply lg:h-12 xl:h-14"
+          />
+        </div>
 
-        <nav aria-label="Navigasi Admin" className="mt-8 space-y-1.5">
+        <nav aria-label="Navigasi Admin" className="mt-8 space-y-1.5 px-5">
           {NAV_TABS.map(({ id, label, Icon }) => (
             <button
               key={id}
@@ -92,7 +99,7 @@ export function AdminLayout({
           ))}
         </nav>
 
-        <div className="mt-auto rounded-2xl border border-[#F4D0DC] bg-[#FFF8FA] p-3.5">
+        <div className="mx-5 mb-6 mt-auto rounded-2xl border border-[#F4D0DC] bg-[#FFF8FA] p-3.5">
           <p className="text-[11px] font-semibold uppercase tracking-wide text-[#685B5D]">
             Ringkasan Studio
           </p>
@@ -108,14 +115,14 @@ export function AdminLayout({
       </aside>
 
       {/* Sticky Top App Bar */}
-      <header className="sticky top-0 z-30 flex items-center justify-between border-b border-[#F4D0DC] bg-white/95 px-4 py-2.5 backdrop-blur-md sm:px-7 lg:fixed lg:left-64 lg:right-0 lg:top-0 lg:h-16 lg:px-8 lg:pr-44">
+      <header className="sticky top-0 z-30 flex h-16 items-center justify-between border-b border-pink-100 bg-white/95 px-4 backdrop-blur-md sm:px-6 lg:fixed lg:left-64 lg:right-0 lg:top-0 lg:h-16 lg:px-8">
         {canGoBack ? (
           <motion.button
             type="button"
             whileTap={{ scale: 0.92 }}
             onClick={onBack}
             aria-label="Kembali"
-            className="w-9 h-9 rounded-full flex items-center justify-center text-[#2D1820] hover:bg-[#FCE4EC] cursor-pointer"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[#2D1820] hover:bg-[#FCE4EC] lg:hidden"
           >
             <ChevronLeft className="w-5 h-5" />
           </motion.button>
@@ -125,15 +132,29 @@ export function AdminLayout({
             whileTap={{ scale: 0.92 }}
             onClick={() => setDrawerOpen(true)}
             aria-label="Menu Admin"
-            className="w-9 h-9 rounded-full flex items-center justify-center text-[#882D49] hover:bg-[#FCE4EC] cursor-pointer lg:hidden"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[#882D49] hover:bg-[#FCE4EC] lg:hidden"
           >
             <Menu className="w-5 h-5" />
           </motion.button>
         )}
 
-        <BrandLogo align="center" size="md" />
+        <div className="hidden flex-1 items-center lg:flex">
+          <h1 className="text-lg font-semibold text-[#5C1D33]">
+            Hans Lash &amp; Nails
+            <span className="mx-1.5 text-[#B77D8E]">·</span>
+            <span>{pageTitle}</span>
+          </h1>
+        </div>
 
-        <div className="flex items-center gap-1 relative">
+        <div className="flex flex-1 items-center justify-center lg:hidden">
+          <img
+            src="/images/Logo-transparent.webp"
+            alt="Hans Lash & Nails"
+            className="h-9 w-auto shrink-0 object-contain mix-blend-multiply sm:h-10 md:h-12"
+          />
+        </div>
+
+        <div className="relative flex items-center gap-3 sm:gap-4">
           <span
             role="status"
             aria-live="polite"
@@ -175,9 +196,17 @@ export function AdminLayout({
             whileTap={{ scale: 0.92 }}
             onClick={onOpenProfile}
             aria-label="Profil Admin"
-            className="w-9 h-9 rounded-full flex items-center justify-center text-[#882D49] hover:bg-[#FCE4EC] cursor-pointer"
+            className="flex h-9 w-9 aspect-square items-center justify-center overflow-hidden rounded-full text-[#882D49] hover:bg-[#FCE4EC] cursor-pointer"
           >
-            <CircleUserRound className="w-5 h-5" />
+            {adminProfile.avatarUrl ? (
+              <img
+                src={adminProfile.avatarUrl}
+                alt=""
+                className="h-full w-full aspect-square rounded-full object-cover"
+              />
+            ) : (
+              <CircleUserRound className="h-5 w-5" />
+            )}
           </motion.button>
 
           {/* Notification Popover */}
@@ -405,7 +434,11 @@ export function AdminLayout({
                 className="h-full w-[270px] max-w-[calc(100vw-48px)] bg-white border-r border-[#F4D0DC] p-5 flex flex-col shadow-2xl"
               >
                 <div className="flex items-center justify-between pb-4 border-b border-[#F3C6D3]">
-                  <BrandLogo align="left" size="md" />
+                  <img
+                    src="/images/Logo-transparent.webp"
+                    alt="Hans Lash & Nails"
+                    className="h-12 w-auto shrink-0 object-contain mix-blend-multiply"
+                  />
                   <button
                     type="button"
                     onClick={() => setDrawerOpen(false)}

@@ -18,6 +18,50 @@ import {
 import { computeEndTime } from '../utils/formatters';
 
 const SalonContext = createContext(null);
+const ADMIN_AVATAR_BUCKET = 'admin-avatars';
+const MAX_ADMIN_AVATAR_SIZE = 2 * 1024 * 1024;
+const ADMIN_AVATAR_FILE_EXTENSIONS = {
+  'image/jpeg': 'jpg',
+  'image/png': 'png',
+  'image/webp': 'webp',
+};
+
+function getAdminAvatarStoragePath(publicUrl) {
+  if (!publicUrl) return null;
+  const marker = `/object/public/${ADMIN_AVATAR_BUCKET}/`;
+  const markerIndex = publicUrl.indexOf(marker);
+  if (markerIndex < 0) return null;
+
+  const encodedPath = publicUrl.slice(markerIndex + marker.length).split(/[?#]/, 1)[0];
+  try {
+    return decodeURIComponent(encodedPath);
+  } catch {
+    return null;
+  }
+}
+
+function getBookingDesignStoragePath(publicUrl) {
+  if (!publicUrl) return null;
+  const marker = '/object/public/booking-designs/';
+  const markerIndex = publicUrl.indexOf(marker);
+  if (markerIndex < 0) return null;
+
+  const encodedPath = publicUrl.slice(markerIndex + marker.length).split(/[?#]/, 1)[0];
+  try {
+    return decodeURIComponent(encodedPath);
+  } catch {
+    return encodedPath;
+  }
+}
+
+function isMissingStorageObject(error) {
+  const status = String(error?.statusCode || error?.status || '');
+  return (
+    status === '404' ||
+    error?.error === 'not_found' ||
+    /not found|does not exist/i.test(error?.message || '')
+  );
+}
 
 function mapTreatmentFromDb(row) {
   const imageUrl = row.image_url?.replace(
@@ -103,6 +147,7 @@ function mapSettingsFromDb(row) {
     fullName: row.admin_full_name || INITIAL_ADMIN_PROFILE.fullName,
     email: row.admin_email || INITIAL_ADMIN_PROFILE.email,
     whatsapp: row.admin_whatsapp || ADMIN_WHATSAPP_NUMBER,
+    avatarUrl: row.admin_avatar_url || null,
     salonName: row.salon_name || INITIAL_ADMIN_PROFILE.salonName,
     salonTagline: row.salon_tagline || INITIAL_ADMIN_PROFILE.salonTagline,
     promoText: row.promo_text || INITIAL_ADMIN_PROFILE.promoText,
@@ -573,8 +618,22 @@ export function SalonProvider({ children }) {
             void fetchBookings();
           } else if (payload.eventType === 'DELETE' && payload.old) {
             bookingEventRevisionRef.current += 1;
-            setReservations((prev) => prev.filter((r) => r.id !== payload.old.id));
-            knownBookingStatusesRef.current.delete(String(payload.old.id));
+            const deletedId = String(payload.old.id);
+            const deletedBooking = reservationsRef.current.find(
+              (reservation) => String(reservation.id) === deletedId
+            );
+            const nextReservations = reservationsRef.current.filter(
+              (reservation) => String(reservation.id) !== deletedId
+            );
+            reservationsRef.current = nextReservations;
+            setReservations(nextReservations);
+            knownBookingIdsRef.current.delete(deletedId);
+            knownBookingStatusesRef.current.delete(deletedId);
+            if (deletedBooking?.bookingCode) {
+              setNotifications((prev) =>
+                prev.filter((notification) => notification.bookingCode !== deletedBooking.bookingCode)
+              );
+            }
             void fetchBookings();
           }
         }
@@ -903,6 +962,71 @@ export function SalonProvider({ children }) {
       const mapped = mapBookingFromDb(data);
       setReservations((prev) => prev.map((r) => (r.id === id ? mapped : r)));
       showToast(`Status ${mapped.bookingCode} diubah menjadi ${status}`);
+    },
+    [showToast]
+  );
+
+  const deleteReservation = useCallback(
+    async (reservation) => {
+      if (!isSupabaseConfigured || !supabase) {
+        throw new Error('Supabase belum dikonfigurasi.');
+      }
+      if (!reservation?.id) throw new Error('Data reservasi tidak valid.');
+
+      const currentReservation =
+        reservationsRef.current.find(
+          (item) => String(item.id) === String(reservation.id)
+        ) || reservation;
+      const bookingCode = currentReservation.bookingCode || String(currentReservation.id);
+
+      try {
+        const designPath = getBookingDesignStoragePath(currentReservation.designImage);
+        if (designPath) {
+          const { error } = await supabase.storage
+            .from('booking-designs')
+            .remove([designPath]);
+          if (error && !isMissingStorageObject(error)) {
+            throw new Error(`Gagal menghapus foto desain: ${error.message}`);
+          }
+        }
+
+        if (currentReservation.bookingCode) {
+          const { error } = await supabase
+            .from('notifications')
+            .delete()
+            .eq('booking_code', currentReservation.bookingCode);
+          if (error) throw new Error(`Gagal menghapus notifikasi reservasi: ${error.message}`);
+        }
+
+        const { error } = await supabase
+          .from('bookings')
+          .delete()
+          .eq('id', currentReservation.id);
+        if (error) throw new Error(error.message);
+      } catch (error) {
+        const message = `Gagal menghapus reservasi ${bookingCode}: ${
+          error?.message || 'Terjadi kesalahan.'
+        }`;
+        showToast(message, 'info');
+        throw new Error(message);
+      }
+
+      const deletedId = String(currentReservation.id);
+      const nextReservations = reservationsRef.current.filter(
+        (item) => String(item.id) !== deletedId
+      );
+      reservationsRef.current = nextReservations;
+      setReservations(nextReservations);
+      setNotifications((prev) =>
+        prev.filter((notification) => notification.bookingCode !== currentReservation.bookingCode)
+      );
+      knownBookingIdsRef.current.delete(deletedId);
+      knownBookingStatusesRef.current.delete(deletedId);
+      bookingEventRevisionRef.current += 1;
+      bookingFetchSequenceRef.current += 1;
+
+      showToast(`Reservasi ${bookingCode} berhasil dihapus`);
+      return true;
     },
     [showToast]
   );
@@ -1264,29 +1388,119 @@ export function SalonProvider({ children }) {
 
   // Admin Profile & Settings
   const updateAdminProfile = useCallback(
-    async (updates) => {
+    async (updates, avatarFile = null) => {
       const merged = { ...adminProfile, ...updates };
-      setAdminProfile(merged);
-      if (!isSupabaseConfigured || !supabase) return;
+      const previousAvatarUrl = adminProfile.avatarUrl || null;
+      let uploadedAvatarPath = null;
+      let uploadedAvatarUrl = null;
 
-      const { error } = await supabase.from('salon_settings').upsert({
-        id: 1,
-        salon_name: merged.salonName,
-        salon_tagline: merged.salonTagline,
-        promo_text: merged.promoText,
-        is_promo_active: merged.isPromoActive !== false,
-        admin_full_name: merged.fullName,
-        admin_email: merged.email,
-        admin_whatsapp: merged.whatsapp,
-        auto_confirm_walk_in: merged.autoConfirmWalkIn !== false,
-        updated_at: new Date().toISOString(),
-      });
-
-      if (error) {
-        showToast(`Gagal menyimpan pengaturan: ${error.message}`, 'info');
-        return;
+      if (avatarFile) {
+        if (!ADMIN_AVATAR_FILE_EXTENSIONS[avatarFile.type]) {
+          showToast('Foto profil harus berformat JPG, PNG, atau WebP.', 'info');
+          return false;
+        }
+        if (avatarFile.size > MAX_ADMIN_AVATAR_SIZE) {
+          showToast('Ukuran foto profil maksimal 2 MB.', 'info');
+          return false;
+        }
+        if (!isSupabaseConfigured || !supabase) {
+          showToast('Supabase belum dikonfigurasi untuk mengunggah foto profil.', 'info');
+          return false;
+        }
       }
+
+      if (!isSupabaseConfigured || !supabase) {
+        setAdminProfile(merged);
+        showToast('Perubahan profil & pengaturan disimpan secara lokal');
+        return true;
+      }
+
+      try {
+        if (avatarFile) {
+          const extension = ADMIN_AVATAR_FILE_EXTENSIONS[avatarFile.type];
+          uploadedAvatarPath = `${crypto.randomUUID()}.${extension}`;
+          const { error: uploadError } = await supabase.storage
+            .from(ADMIN_AVATAR_BUCKET)
+            .upload(uploadedAvatarPath, avatarFile, {
+              cacheControl: '3600',
+              contentType: avatarFile.type,
+              upsert: false,
+            });
+          if (uploadError) throw uploadError;
+
+          uploadedAvatarUrl = supabase.storage
+            .from(ADMIN_AVATAR_BUCKET)
+            .getPublicUrl(uploadedAvatarPath).data.publicUrl;
+          merged.avatarUrl = uploadedAvatarUrl;
+        }
+
+        const { data, error } = await supabase
+          .from('salon_settings')
+          .upsert({
+            id: 1,
+            salon_name: merged.salonName,
+            salon_tagline: merged.salonTagline,
+            promo_text: merged.promoText,
+            is_promo_active: merged.isPromoActive !== false,
+            admin_full_name: merged.fullName,
+            admin_email: merged.email,
+            admin_whatsapp: merged.whatsapp,
+            admin_avatar_url: merged.avatarUrl || null,
+            auto_confirm_walk_in: merged.autoConfirmWalkIn !== false,
+            updated_at: new Date().toISOString(),
+          })
+          .select('*')
+          .single();
+
+        if (error) throw error;
+        setAdminProfile(mapSettingsFromDb(data));
+      } catch (error) {
+        let cleanupError = null;
+        if (uploadedAvatarPath) {
+          try {
+            const { error: storageError } = await supabase.storage
+              .from(ADMIN_AVATAR_BUCKET)
+              .remove([uploadedAvatarPath]);
+            cleanupError = storageError;
+          } catch (storageError) {
+            cleanupError = storageError;
+          }
+        }
+        showToast(
+          `Gagal menyimpan profil: ${error.message}${
+            cleanupError ? ` File foto baru juga gagal dibersihkan: ${cleanupError.message}` : ''
+          }`,
+          'info'
+        );
+        return false;
+      }
+
+      if (previousAvatarUrl && previousAvatarUrl !== (uploadedAvatarUrl || merged.avatarUrl || null)) {
+        const previousAvatarPath = getAdminAvatarStoragePath(previousAvatarUrl);
+        if (previousAvatarPath) {
+          try {
+            const { error } = await supabase.storage
+              .from(ADMIN_AVATAR_BUCKET)
+              .remove([previousAvatarPath]);
+            if (error) {
+              showToast(
+                `Profil tersimpan, tetapi foto profil lama gagal dihapus: ${error.message}`,
+                'info'
+              );
+              return true;
+            }
+          } catch (error) {
+            showToast(
+              `Profil tersimpan, tetapi foto profil lama gagal dihapus: ${error.message}`,
+              'info'
+            );
+            return true;
+          }
+        }
+      }
+
       showToast('Perubahan profil & pengaturan disimpan ke Supabase');
+      return true;
     },
     [adminProfile, showToast]
   );
@@ -1369,6 +1583,7 @@ export function SalonProvider({ children }) {
     createReservation,
     updateReservation,
     updateReservationStatus,
+    deleteReservation,
     confirmReservationPrice,
     rejectReservation,
     rescheduleRejectedBooking,

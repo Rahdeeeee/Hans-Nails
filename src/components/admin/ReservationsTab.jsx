@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { motion } from 'framer-motion';
+import { AnimatePresence, motion } from 'framer-motion';
 import {
   Calendar,
   CalendarCheck2,
@@ -9,6 +9,7 @@ import {
   Heart,
   Phone,
   Search,
+  Trash2,
   User,
   Wallet,
   X,
@@ -23,7 +24,7 @@ import {
   getSlotsForCategory,
 } from '../../utils/formatters';
 
-function ReservationDetailView({ reservation, onEdit, onBack }) {
+function ReservationDetailView({ reservation, onEdit, onBack, onRequestDelete }) {
   const { confirmReservationPrice, rejectReservation, updateReservationStatus } = useSalon();
   const [isDesignLightboxOpen, setIsDesignLightboxOpen] = useState(false);
   const [priceValue, setPriceValue] = useState(
@@ -466,6 +467,15 @@ function ReservationDetailView({ reservation, onEdit, onBack }) {
 
         <button
           type="button"
+          onClick={() => onRequestDelete(reservation)}
+          className="flex w-full items-center justify-center gap-2 rounded-2xl border border-rose-200 bg-white py-3 text-[13px] font-semibold text-rose-700 transition-colors hover:bg-rose-50"
+        >
+          <Trash2 className="h-4 w-4" />
+          Hapus Reservasi
+        </button>
+
+        <button
+          type="button"
           onClick={onBack}
           className="w-full rounded-2xl tactile-card py-2.5 text-[13px] font-semibold text-[#882D49] hover:bg-[#FCE4EC]/60 cursor-pointer"
         >
@@ -473,6 +483,77 @@ function ReservationDetailView({ reservation, onEdit, onBack }) {
         </button>
       </div>
     </div>
+  );
+}
+
+function ReservationDeleteDialog({ reservation, isDeleting, error, onCancel, onConfirm }) {
+  return (
+    <AnimatePresence>
+      {reservation && (
+        <motion.div
+          key="delete-reservation-dialog"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          onClick={() => !isDeleting && onCancel()}
+          className="fixed inset-0 z-[120] flex items-center justify-center bg-black/45 p-4"
+        >
+          <motion.div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="delete-reservation-title"
+            initial={{ opacity: 0, y: 12, scale: 0.97 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 8, scale: 0.98 }}
+            onClick={(event) => event.stopPropagation()}
+            className="w-full max-w-md rounded-2xl border border-rose-200 bg-white p-5 shadow-2xl"
+          >
+            <h2
+              id="delete-reservation-title"
+              className="font-serif-brand text-lg font-bold text-rose-800"
+            >
+              Hapus Reservasi?
+            </h2>
+            <p className="mt-2 text-sm leading-relaxed text-[#5C3A45]">
+              Yakin ingin menghapus reservasi{' '}
+              <span className="font-bold text-[#2D1820]">
+                {reservation.bookingCode || reservation.id}
+              </span>{' '}
+              secara permanen? Data yang dihapus tidak dapat dikembalikan.
+            </p>
+            {reservation.status === 'Selesai' && (
+              <p className="mt-2 rounded-xl bg-amber-50 px-3 py-2 text-[12px] font-medium text-amber-800">
+                Reservasi selesai ini akan dihapus dari total pendapatan dan statistik dashboard.
+              </p>
+            )}
+            {error && (
+              <p role="alert" className="mt-3 rounded-xl bg-rose-50 px-3 py-2 text-[12px] text-rose-800">
+                {error}
+              </p>
+            )}
+            <div className="mt-5 grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={onCancel}
+                disabled={isDeleting}
+                className="rounded-xl border border-[#F3C6D3] px-3 py-2.5 text-[12px] font-semibold text-[#882D49] hover:bg-[#FFF7FA] disabled:opacity-50"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                onClick={onConfirm}
+                disabled={isDeleting}
+                className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-rose-700 px-3 py-2.5 text-[12px] font-bold text-white hover:bg-rose-800 disabled:cursor-wait disabled:opacity-60"
+              >
+                <Trash2 className="h-4 w-4" />
+                {isDeleting ? 'Menghapus...' : 'Hapus Permanen'}
+              </button>
+            </div>
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 }
 
@@ -665,10 +746,13 @@ export function ReservationsTab({
   onChangeMode,
   onOpenClosedDates,
 }) {
-  const { reservations } = useSalon();
+  const { reservations, deleteReservation } = useSalon();
   const [search, setSearch] = useState('');
   const [dateFilter, setDateFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState(initialStatusFilter);
+  const [reservationToDelete, setReservationToDelete] = useState(null);
+  const [isDeleting, setIsDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState('');
 
   React.useEffect(() => {
     setStatusFilter(initialStatusFilter);
@@ -681,6 +765,33 @@ export function ReservationsTab({
       ) || null,
     [reservations, selectedReservationId]
   );
+
+  const requestDelete = (reservation) => {
+    setDeleteError('');
+    setReservationToDelete(reservation);
+  };
+
+  const confirmDelete = async () => {
+    if (!reservationToDelete) return;
+
+    setDeleteError('');
+    setIsDeleting(true);
+    try {
+      await deleteReservation(reservationToDelete);
+      if (
+        String(selectedReservationId) === String(reservationToDelete.id) ||
+        selectedReservationId === reservationToDelete.bookingCode
+      ) {
+        onSelectReservation(null);
+        onChangeMode('list');
+      }
+      setReservationToDelete(null);
+    } catch (error) {
+      setDeleteError(error?.message || 'Gagal menghapus reservasi.');
+    } finally {
+      setIsDeleting(false);
+    }
+  };
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -702,11 +813,21 @@ export function ReservationsTab({
 
   if (activeReservation && mode === 'detail') {
     return (
-      <ReservationDetailView
-        reservation={activeReservation}
-        onEdit={() => onChangeMode('edit')}
-        onBack={() => onSelectReservation(null)}
-      />
+      <>
+        <ReservationDetailView
+          reservation={activeReservation}
+          onEdit={() => onChangeMode('edit')}
+          onBack={() => onSelectReservation(null)}
+          onRequestDelete={requestDelete}
+        />
+        <ReservationDeleteDialog
+          reservation={reservationToDelete}
+          isDeleting={isDeleting}
+          error={deleteError}
+          onCancel={() => !isDeleting && setReservationToDelete(null)}
+          onConfirm={confirmDelete}
+        />
+      </>
     );
   }
 
@@ -720,7 +841,8 @@ export function ReservationsTab({
   }
 
   return (
-    <div className="relative mx-auto w-full max-w-[1400px] px-5 pt-4 pb-8 sm:px-7 lg:px-10 lg:pt-8">
+    <>
+      <div className="relative mx-auto w-full max-w-[1400px] px-5 pt-4 pb-8 sm:px-7 lg:px-10 lg:pt-8">
       <div className="relative z-10">
         <div className="flex items-center justify-between gap-3">
           <h1 className="font-serif-brand text-[25px] font-bold text-[#882D49]">Reservasi</h1>
@@ -732,7 +854,7 @@ export function ReservationsTab({
             <Calendar className="h-4 w-4" />
             <span>Atur Tanggal Tutup</span>
           </button>
-        </div>
+          </div>
 
         {/* Search Input */}
         <div className="mt-3 relative">
@@ -770,6 +892,7 @@ export function ReservationsTab({
             <option value="Dikonfirmasi">Dikonfirmasi</option>
             <option value="Ditolak">Ditolak</option>
             <option value="Selesai">Selesai</option>
+            <option value="Dibatalkan">Dibatalkan</option>
           </select>
         </div>
 
@@ -791,49 +914,68 @@ export function ReservationsTab({
                       : 'bg-[#E2E8F0] text-[#475569]';
 
               return (
-                <motion.button
+                <motion.div
                   key={res.id}
-                  type="button"
-                  whileTap={{ scale: 0.985 }}
-                  onClick={() => {
-                    onSelectReservation(res.id);
-                    onChangeMode('detail');
-                  }}
-                  className="w-full text-left tactile-card rounded-2xl p-3.5 hover:border-[#DF9EB3] transition-colors cursor-pointer"
+                  className="w-full rounded-2xl p-3.5 tactile-card transition-colors hover:border-[#DF9EB3]"
                 >
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <p className="font-serif-brand text-[16px] font-bold text-[#882D49]">
-                        {res.bookingCode}
-                      </p>
-                      <p className="text-[13px] font-semibold text-[#2D1820] flex items-center gap-1.5 mt-0.5">
-                        <User className="w-3.5 h-3.5 text-[#882D49]" />
-                        <span>{res.customerName}</span>
-                      </p>
-                      <p className="text-[12px] text-[#5C3A45] mt-0.5">{res.treatmentName}</p>
-                    </div>
+                  <div className="flex items-start gap-2">
+                    <motion.button
+                      type="button"
+                      whileTap={{ scale: 0.99 }}
+                      onClick={() => {
+                        onSelectReservation(res.id);
+                        onChangeMode('detail');
+                      }}
+                      aria-label={`Buka reservasi ${res.bookingCode}`}
+                      className="block min-w-0 flex-1 cursor-pointer text-left"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="font-serif-brand text-[16px] font-bold text-[#882D49]">
+                            {res.bookingCode}
+                          </p>
+                          <p className="mt-0.5 flex items-center gap-1.5 text-[13px] font-semibold text-[#2D1820]">
+                            <User className="h-3.5 w-3.5 shrink-0 text-[#882D49]" />
+                            <span className="truncate">{res.customerName}</span>
+                          </p>
+                          <p className="mt-0.5 truncate text-[12px] text-[#5C3A45]">
+                            {res.treatmentName}
+                          </p>
+                        </div>
 
-                    <div className="flex flex-col items-end gap-2">
-                      <span
-                        className={`max-w-[120px] rounded-full px-2.5 py-1 text-center text-[10px] font-bold leading-tight sm:max-w-none sm:px-3 sm:text-[11px] ${badgeClass}`}
-                      >
-                        {res.status}
-                      </span>
-                      <ChevronRight className="w-4 h-4 text-[#882D49]" />
-                    </div>
-                  </div>
+                        <div className="flex shrink-0 flex-col items-end gap-2">
+                          <span
+                            className={`max-w-[120px] rounded-full px-2.5 py-1 text-center text-[10px] font-bold leading-tight sm:max-w-none sm:px-3 sm:text-[11px] ${badgeClass}`}
+                          >
+                            {res.status}
+                          </span>
+                          <ChevronRight className="h-4 w-4 text-[#882D49]" />
+                        </div>
+                      </div>
 
-                  <div className="mt-3 pt-2.5 border-t border-[#F3C6D3]/60 flex items-center justify-between text-[12px] font-semibold text-[#2D1820]">
-                    <span className="flex items-center gap-1.5">
-                      <CalendarCheck2 className="w-3.5 h-3.5 text-[#882D49]" />
-                      {formatIndonesianDateShort(res.date)}
-                    </span>
-                    <span className="flex items-center gap-1.5">
-                      <Clock className="w-3.5 h-3.5 text-[#882D49]" />
-                      {formatTimeRange(res.startTime, res.durationMinutes)}
-                    </span>
+                      <div className="mt-3 flex items-center justify-between border-t border-[#F3C6D3]/60 pt-2.5 text-[12px] font-semibold text-[#2D1820]">
+                        <span className="flex items-center gap-1.5">
+                          <CalendarCheck2 className="h-3.5 w-3.5 text-[#882D49]" />
+                          {formatIndonesianDateShort(res.date)}
+                        </span>
+                        <span className="flex items-center gap-1.5">
+                          <Clock className="h-3.5 w-3.5 text-[#882D49]" />
+                          {formatTimeRange(res.startTime, res.durationMinutes)}
+                        </span>
+                      </div>
+                    </motion.button>
+
+                    <button
+                      type="button"
+                      onClick={() => requestDelete(res)}
+                      aria-label={`Hapus reservasi ${res.bookingCode}`}
+                      title="Hapus reservasi"
+                      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-rose-700 transition-colors hover:bg-rose-50"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
                   </div>
-                </motion.button>
+                </motion.div>
               );
             })
           )}
@@ -844,6 +986,14 @@ export function ReservationsTab({
           )}
         </div>
       </div>
-    </div>
+      </div>
+      <ReservationDeleteDialog
+        reservation={reservationToDelete}
+        isDeleting={isDeleting}
+        error={deleteError}
+        onCancel={() => !isDeleting && setReservationToDelete(null)}
+        onConfirm={confirmDelete}
+      />
+    </>
   );
 }

@@ -27,6 +27,7 @@ create table if not exists public.salon_settings (
   is_promo_active boolean not null default true,
   admin_full_name text not null default 'Admin Hans Lash & Nails',
   admin_email text not null default 'admin@hanslashnails.com',
+  admin_avatar_url text,
   admin_whatsapp text not null default '6285869617996',
   auto_confirm_walk_in boolean not null default true,
   updated_at timestamptz not null default now()
@@ -356,6 +357,36 @@ create policy "Public read booking designs"
 create policy "Public upload booking designs"
   on storage.objects for insert
   with check (bucket_id = 'booking-designs');
+
+create policy "Admin delete booking designs"
+  on storage.objects for delete to authenticated
+  using (bucket_id = 'booking-designs');
+
+-- Public reads and authenticated uploads/deletes for Admin profile avatars.
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values (
+  'admin-avatars',
+  'admin-avatars',
+  true,
+  2097152,
+  array['image/jpeg', 'image/png', 'image/webp']
+)
+on conflict (id) do update
+set public = excluded.public,
+    file_size_limit = excluded.file_size_limit,
+    allowed_mime_types = excluded.allowed_mime_types;
+
+create policy "Public read admin avatars"
+  on storage.objects for select
+  using (bucket_id = 'admin-avatars');
+
+create policy "Admin upload admin avatars"
+  on storage.objects for insert to authenticated
+  with check (bucket_id = 'admin-avatars');
+
+create policy "Admin delete admin avatars"
+  on storage.objects for delete to authenticated
+  using (bucket_id = 'admin-avatars');
 
 -- 12. Initial Seed Data
 insert into public.salon_settings (id, salon_name, salon_tagline, promo_text, is_promo_active, admin_full_name, admin_email, admin_whatsapp, auto_confirm_walk_in)

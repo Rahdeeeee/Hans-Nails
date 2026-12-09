@@ -1,7 +1,7 @@
 import React from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
-import { CheckCircle2, Info, Loader2, MessageCircle } from 'lucide-react';
+import { CheckCircle2, Info, Instagram, Loader2, MessageCircle } from 'lucide-react';
 import { SalonProvider, useSalon } from './context/SalonContext';
 import { ADMIN_WHATSAPP_NUMBER } from './config/constants';
 import {
@@ -93,6 +93,21 @@ function AppRoutes() {
         />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
+      {location.pathname === '/' && (
+        <a
+          href="https://www.instagram.com/hans.lashnails/"
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label="Kunjungi Instagram @hans.lashnails"
+          title="@hans.lashnails"
+          className="fixed bottom-[5.25rem] right-4 z-40 inline-flex h-12 w-12 items-center justify-center rounded-full bg-gradient-to-tr from-[#FCAF45] via-[#E1306C] to-[#833AB4] text-white shadow-lg transition-transform hover:scale-105 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#C13584] sm:right-6 sm:w-auto sm:gap-2 sm:px-4"
+        >
+          <Instagram className="h-5 w-5" />
+          <span className="sr-only sm:not-sr-only sm:text-sm sm:font-semibold">
+            @hans.lashnails
+          </span>
+        </a>
+      )}
       {!location.pathname.startsWith('/admin') && (
         <a
           href={`https://wa.me/${ADMIN_WHATSAPP_NUMBER}`}

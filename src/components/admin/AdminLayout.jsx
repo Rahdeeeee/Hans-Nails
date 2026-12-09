@@ -231,7 +231,7 @@ export function AdminLayout({
                     className="inline-flex items-center gap-1.5 rounded-full border border-[#F0B8CA] bg-[#FFF8FA] px-3 py-1.5 text-[11px] font-semibold text-[#882D49] transition-colors hover:bg-[#FCE4EC]"
                   >
                     <BellRing className="h-3.5 w-3.5" />
-                    Tes Notifikasi
+                    Tes Pop-up &amp; Suara
                   </button>
                 </div>
 
@@ -284,11 +284,12 @@ export function AdminLayout({
             role="status"
             aria-live="polite"
             initial={{ opacity: 0, y: 14, x: 14, scale: 0.97 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
+            animate={{ opacity: 1, y: 0, x: 0, scale: [1, 1.012, 1] }}
             exit={{ opacity: 0, y: 12, x: 12, scale: 0.98 }}
-            className="fixed bottom-[calc(5rem+env(safe-area-inset-bottom))] right-3 z-50 w-[calc(100%-24px)] max-w-sm overflow-hidden rounded-2xl border border-[#F0B8CA] bg-white shadow-[0_18px_48px_rgba(87,35,53,0.22)] sm:bottom-5 sm:right-5"
+            transition={{ duration: 2.4, repeat: Infinity, repeatDelay: 2.5, ease: 'easeInOut' }}
+            className="fixed bottom-20 right-4 z-[9999] w-[calc(100%-32px)] max-w-sm overflow-hidden rounded-2xl border border-[#F0B8CA] bg-white shadow-[0_18px_48px_rgba(87,35,53,0.22)] md:bottom-6 md:right-6"
           >
-            <div className="absolute inset-y-0 left-0 w-1 bg-[#882D49]" />
+            <div className="absolute inset-y-0 left-0 w-1 animate-pulse bg-[#882D49]" />
             <div className="flex items-start gap-3 p-3.5 pl-4">
               <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#FCE4EC] text-[#882D49]">
                 <Bell className="h-4 w-4" />
@@ -320,7 +321,9 @@ export function AdminLayout({
                     );
                     if (unreadNotification) markNotificationRead(unreadNotification.id);
                     onDismissAlert();
-                    onOpenReservation?.(bookingAlert.bookingCode);
+                    if (!bookingAlert.isTest) {
+                      onOpenReservation?.(bookingAlert.bookingCode);
+                    }
                   }}
                   className="mt-2 inline-flex items-center gap-1 rounded-full bg-[#882D49] px-3 py-1.5 text-[11px] font-bold text-white transition-colors hover:bg-[#6E223B]"
                 >

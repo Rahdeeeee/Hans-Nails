@@ -157,6 +157,9 @@ export function SalonProvider({ children }) {
   const reservationsRef = useRef(reservations);
   const bookingEventRevisionRef = useRef(0);
   const bookingFetchSequenceRef = useRef(0);
+  const knownBookingIdsRef = useRef(new Set());
+  const knownBookingIdsInitializedRef = useRef(false);
+  const knownBookingStatusesRef = useRef(new Map());
 
   useEffect(() => {
     reservationsRef.current = reservations;
@@ -168,6 +171,44 @@ export function SalonProvider({ children }) {
     setTimeout(() => {
       setToast((prev) => (prev && prev.id === id ? null : prev));
     }, 3400);
+  }, []);
+
+  const triggerNewBookingAlert = useCallback((booking, alertType = 'booking') => {
+    const bookingId = String(booking.id);
+    if (alertType === 'booking' && knownBookingIdsRef.current.has(bookingId)) return false;
+    knownBookingIdsRef.current.add(bookingId);
+
+    const createdAt = new Date().toISOString();
+    const alertId = `rt-${alertType}-${bookingId}-${Date.now()}`;
+    const title =
+      alertType === 'reschedule' ? 'Pengajuan Jadwal Baru!' : 'Booking Baru Masuk!';
+    const message =
+      alertType === 'reschedule'
+        ? `${booking.customerName} mengajukan jadwal pengganti untuk ${booking.bookingCode}`
+        : `${booking.customerName} memesan ${booking.treatmentName} (${booking.date} • ${booking.startTime})`;
+    const alert = {
+      id: alertId,
+      title,
+      message,
+      bookingCode: booking.bookingCode,
+      eventType: alertType === 'booking' ? 'INSERT' : 'UPDATE',
+      customerName: booking.customerName,
+      treatmentName: booking.treatmentName,
+      date: booking.date,
+      startTime: booking.startTime,
+    };
+
+    setNotifications((prev) => [
+      {
+        ...alert,
+        read: false,
+        createdAt,
+        timeLabel: 'Baru saja',
+      },
+      ...prev.filter((notification) => notification.bookingCode !== booking.bookingCode),
+    ].slice(0, 20));
+    setBookingAlert(alert);
+    return true;
   }, []);
 
   const fetchBookings = useCallback(async () => {
@@ -191,6 +232,36 @@ export function SalonProvider({ children }) {
       }
 
       const mappedBookings = (data || []).map(mapBookingFromDb);
+      if (!knownBookingIdsInitializedRef.current) {
+        for (const booking of mappedBookings) {
+          const bookingId = String(booking.id);
+          knownBookingIdsRef.current.add(bookingId);
+          knownBookingStatusesRef.current.set(bookingId, booking.status);
+        }
+        knownBookingIdsInitializedRef.current = true;
+      } else {
+        for (const booking of mappedBookings) {
+          const bookingId = String(booking.id);
+          const previouslyKnown = knownBookingIdsRef.current.has(bookingId);
+          const previousStatus = knownBookingStatusesRef.current.get(bookingId);
+
+          if (!previouslyKnown) {
+            triggerNewBookingAlert(booking);
+          } else if (
+            previousStatus !== 'Menunggu Konfirmasi Harga' &&
+            booking.status === 'Menunggu Konfirmasi Harga'
+          ) {
+            triggerNewBookingAlert(
+              booking,
+              previousStatus === 'Ditolak' ? 'reschedule' : 'status'
+            );
+          }
+
+          knownBookingIdsRef.current.add(bookingId);
+          knownBookingStatusesRef.current.set(bookingId, booking.status);
+        }
+      }
+
       reservationsRef.current = mappedBookings;
       setReservations(mappedBookings);
       setBookingSyncError(null);
@@ -201,7 +272,7 @@ export function SalonProvider({ children }) {
       }
       return false;
     }
-  }, []);
+  }, [triggerNewBookingAlert]);
 
   // 1. Auth Session Listener
   useEffect(() => {
@@ -346,43 +417,28 @@ export function SalonProvider({ children }) {
           if (payload.eventType === 'INSERT' && payload.new) {
             bookingEventRevisionRef.current += 1;
             const mapped = mapBookingFromDb(payload.new);
-            const createdAt = payload.new.created_at || new Date().toISOString();
-            const alertId = `rt-booking-${mapped.id}-${Date.parse(createdAt) || Date.now()}`;
+            const bookingId = String(mapped.id);
             setReservations((prev) => {
               if (prev.some((b) => b.id === mapped.id || b.bookingCode === mapped.bookingCode)) {
                 return prev;
               }
               return [mapped, ...prev];
             });
-            setNotifications((prev) => [
-              {
-                id: alertId,
-                title: 'Booking Baru Masuk!',
-                message: `${mapped.customerName} memesan ${mapped.treatmentName} (${mapped.date} • ${mapped.startTime})`,
-                bookingCode: mapped.bookingCode,
-                read: false,
-                createdAt,
-                timeLabel: 'Baru saja',
-              },
-              ...prev.filter((n) => n.bookingCode !== mapped.bookingCode),
-            ]);
-            setBookingAlert({
-              id: alertId,
-              title: 'Booking Baru Masuk!',
-              message: `${mapped.customerName} memesan ${mapped.treatmentName} (${mapped.date} • ${mapped.startTime})`,
-              bookingCode: mapped.bookingCode,
-              eventType: 'INSERT',
-              customerName: mapped.customerName,
-              treatmentName: mapped.treatmentName,
-              date: mapped.date,
-              startTime: mapped.startTime,
-            });
+            triggerNewBookingAlert(mapped);
+            knownBookingStatusesRef.current.set(bookingId, mapped.status);
             void fetchBookings();
           } else if (payload.eventType === 'UPDATE' && payload.new) {
             bookingEventRevisionRef.current += 1;
             const mapped = mapBookingFromDb(payload.new);
-            const previous = reservationsRef.current.find((reservation) => reservation.id === mapped.id);
-            const oldStatus = payload.old?.status ?? previous?.status;
+            const bookingId = String(mapped.id);
+            const previous = reservationsRef.current.find(
+              (reservation) => reservation.id === mapped.id
+            );
+            const wasKnown = knownBookingIdsRef.current.has(bookingId);
+            const oldStatus =
+              knownBookingStatusesRef.current.get(bookingId) ??
+              payload.old?.status ??
+              previous?.status;
             setReservations((prev) => {
               const exists = prev.some((reservation) => reservation.id === mapped.id);
               return exists
@@ -391,40 +447,24 @@ export function SalonProvider({ children }) {
             });
 
             if (
-              oldStatus === 'Ditolak' &&
-              mapped.status === 'Menunggu Konfirmasi Harga'
+              mapped.status === 'Menunggu Konfirmasi Harga' &&
+              oldStatus !== 'Menunggu Konfirmasi Harga'
             ) {
-              const createdAt = payload.new.updated_at || new Date().toISOString();
-              const alertId = `rt-reschedule-${mapped.id}-${Date.parse(createdAt) || Date.now()}`;
-              const message = `${mapped.customerName} mengajukan jadwal pengganti untuk ${mapped.bookingCode}`;
-              setNotifications((prev) => [
-                {
-                  id: alertId,
-                  title: 'Pengajuan Jadwal Baru!',
-                  message,
-                  bookingCode: mapped.bookingCode,
-                  read: false,
-                  createdAt,
-                  timeLabel: 'Baru saja',
-                },
-                ...prev.filter((notification) => notification.bookingCode !== mapped.bookingCode),
-              ]);
-              setBookingAlert({
-                id: alertId,
-                title: 'Pengajuan Jadwal Baru!',
-                message,
-                bookingCode: mapped.bookingCode,
-                eventType: 'UPDATE',
-                customerName: mapped.customerName,
-                treatmentName: mapped.treatmentName,
-                date: mapped.date,
-                startTime: mapped.startTime,
-              });
+              triggerNewBookingAlert(
+                mapped,
+                oldStatus === 'Ditolak' ? 'reschedule' : 'status'
+              );
+            } else if (!wasKnown && mapped.status === 'Menunggu Konfirmasi Harga') {
+              triggerNewBookingAlert(mapped);
             }
+
+            knownBookingIdsRef.current.add(bookingId);
+            knownBookingStatusesRef.current.set(bookingId, mapped.status);
             void fetchBookings();
           } else if (payload.eventType === 'DELETE' && payload.old) {
             bookingEventRevisionRef.current += 1;
             setReservations((prev) => prev.filter((r) => r.id !== payload.old.id));
+            knownBookingStatusesRef.current.delete(String(payload.old.id));
             void fetchBookings();
           }
         }
@@ -468,7 +508,7 @@ export function SalonProvider({ children }) {
       supabase.removeChannel(channel);
       setBookingRealtimeStatus('CLOSED');
     };
-  }, [fetchBookings, refreshAllData, refreshNotifications]);
+  }, [fetchBookings, refreshAllData, refreshNotifications, triggerNewBookingAlert]);
 
   // Query occupied slots directly from Supabase for a selected booking_date
   const fetchBookedSlotsForDate = useCallback(async (bookingDate) => {

@@ -86,7 +86,18 @@ create table if not exists public.notifications (
   created_at timestamptz not null default now()
 );
 
--- 5. Salon Closed Dates
+-- 5. Admin Web Push Subscriptions
+create table if not exists public.admin_push_subscriptions (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  endpoint text not null unique,
+  p256dh text not null,
+  auth text not null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+-- 6. Salon Closed Dates
 create table if not exists public.salon_closed_dates (
   closed_date date primary key,
   reason text not null,
@@ -224,7 +235,7 @@ $$;
 revoke all on function public.reschedule_rejected_booking(text, date, text) from public;
 grant execute on function public.reschedule_rejected_booking(text, date, text) to anon, authenticated;
 
--- 6. Staff Table
+-- 7. Staff Table
 create table if not exists public.staff (
   id uuid primary key default gen_random_uuid(),
   name text not null,
@@ -234,7 +245,7 @@ create table if not exists public.staff (
   created_at timestamptz not null default now()
 );
 
--- 7. Staff Schedules Table
+-- 8. Staff Schedules Table
 create table if not exists public.staff_schedules (
   id uuid primary key default gen_random_uuid(),
   staff_id uuid not null references public.staff(id) on delete cascade,
@@ -248,7 +259,7 @@ create table if not exists public.staff_schedules (
   created_at timestamptz not null default now()
 );
 
--- 8. Enable Realtime on operational tables
+-- 9. Enable Realtime on operational tables
 do $$
 declare
   v_table_name text;
@@ -276,13 +287,14 @@ begin
 end
 $$;
 
--- 9. Row Level Security (RLS)
+-- 10. Row Level Security (RLS)
 alter table public.treatments enable row level security;
 alter table public.salon_settings enable row level security;
 alter table public.bookings enable row level security;
 alter table public.staff enable row level security;
 alter table public.staff_schedules enable row level security;
 alter table public.notifications enable row level security;
+alter table public.admin_push_subscriptions enable row level security;
 alter table public.salon_closed_dates enable row level security;
 
 -- Public read access for active treatments & salon settings
@@ -307,6 +319,24 @@ create policy "Admin delete bookings" on public.bookings for delete to authentic
 create policy "Admin manage staff" on public.staff for all to authenticated using (true) with check (true);
 create policy "Admin manage schedules" on public.staff_schedules for all to authenticated using (true) with check (true);
 create policy "Admin manage notifications" on public.notifications for all to authenticated using (true) with check (true);
+grant select, insert, update on table public.admin_push_subscriptions to authenticated;
+grant all on table public.admin_push_subscriptions to service_role;
+create policy "Admin read own push subscriptions"
+  on public.admin_push_subscriptions
+  for select
+  to authenticated
+  using (user_id = (select auth.uid()));
+create policy "Admin insert own push subscriptions"
+  on public.admin_push_subscriptions
+  for insert
+  to authenticated
+  with check (user_id = (select auth.uid()));
+create policy "Admin update own push subscriptions"
+  on public.admin_push_subscriptions
+  for update
+  to authenticated
+  using (user_id = (select auth.uid()))
+  with check (user_id = (select auth.uid()));
 create policy "Admin manage salon closed dates"
   on public.salon_closed_dates
   for all
@@ -314,7 +344,7 @@ create policy "Admin manage salon closed dates"
   using (true)
   with check (true);
 
--- 10. Storage Bucket: booking-designs
+-- 11. Storage Bucket: booking-designs
 insert into storage.buckets (id, name, public)
 values ('booking-designs', 'booking-designs', true)
 on conflict (id) do nothing;
@@ -327,7 +357,7 @@ create policy "Public upload booking designs"
   on storage.objects for insert
   with check (bucket_id = 'booking-designs');
 
--- 11. Initial Seed Data
+-- 12. Initial Seed Data
 insert into public.salon_settings (id, salon_name, salon_tagline, promo_text, is_promo_active, admin_full_name, admin_email, admin_whatsapp, auto_confirm_walk_in)
 values (1, 'Hans Lash & Nails', 'A cozy beauty salon dedicated to bringing out your natural beauty', 'Get 10% OFF for your first booking!', true, 'Admin Hans Lash & Nails', 'admin@hanslashnails.com', '081234567890', true)
 on conflict (id) do nothing;

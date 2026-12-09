@@ -8,6 +8,7 @@ import { TreatmentsTab } from './TreatmentsTab';
 import { StaffTab } from './StaffTab';
 import { MoreTab } from './MoreTab';
 import { useSalon } from '../../context/SalonContext';
+import { isAdminPushEnabled, subscribeAdminPush } from '../../lib/pushNotifications';
 
 export function AdminPortal() {
   const { signOutAdmin, showToast, bookingAlert, fetchBookings } = useSalon();
@@ -20,6 +21,8 @@ export function AdminPortal() {
       ? window.Notification.permission
       : 'unsupported'
   );
+  const [backgroundPushStatus, setBackgroundPushStatus] = useState('checking');
+  const [backgroundPushError, setBackgroundPushError] = useState('');
   const [popupAlert, setPopupAlert] = useState(null);
   const [selectedReservationId, setSelectedReservationId] = useState(null);
   const [reservationMode, setReservationMode] = useState('list'); // 'list' | 'detail' | 'edit'
@@ -174,6 +177,26 @@ export function AdminPortal() {
   }, [showToast]);
 
   useEffect(() => {
+    let active = true;
+
+    isAdminPushEnabled()
+      .then(({ enabled }) => {
+        if (active) setBackgroundPushStatus(enabled ? 'enabled' : 'inactive');
+      })
+      .catch((error) => {
+        console.error('[Hans Admin] Gagal memeriksa push subscription.', error);
+        if (active) {
+          setBackgroundPushStatus('inactive');
+          setBackgroundPushError(error?.message || 'Gagal memeriksa push subscription.');
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
     const syncBookings = () => {
       if (document.visibilityState === 'visible') void fetchBookings();
     };
@@ -290,17 +313,36 @@ export function AdminPortal() {
     }
   }, [showToast]);
 
-  const enableNotifications = useCallback(async () => {
-    const granted = await requestNotificationPermission();
-    if (!granted) return;
+  const enableBackgroundNotifications = useCallback(async () => {
+    setBackgroundPushStatus('saving');
+    setBackgroundPushError('');
 
-    const shown = await showSystemNotification(
-      'Notifikasi Real-Time Aktif',
-      'Hans Lash & Nails siap memberi tahu Anda tentang booking baru.',
-      'hans-admin-setup'
-    );
-    if (shown) showToast('Notifikasi real-time berhasil diaktifkan.');
-  }, [requestNotificationPermission, showSystemNotification, showToast]);
+    try {
+      await subscribeAdminPush();
+      setNotificationPermission(window.Notification.permission);
+      setBackgroundPushStatus('enabled');
+      await showSystemNotification(
+        'Notifikasi Latar Belakang Aktif',
+        'Hans Lash & Nails siap memberi tahu Anda tentang booking baru.',
+        'hans-admin-push-setup'
+      );
+      showToast('Notifikasi latar belakang berhasil diaktifkan.');
+    } catch (error) {
+      setNotificationPermission(
+        typeof window.Notification !== 'undefined'
+          ? window.Notification.permission
+          : 'unsupported'
+      );
+      setBackgroundPushStatus('error');
+      setBackgroundPushError(error?.message || 'Gagal mengaktifkan notifikasi latar belakang.');
+      showToast(
+        `Gagal mengaktifkan notifikasi latar belakang: ${
+          error?.message || 'Kesalahan tidak diketahui.'
+        }`,
+        'info'
+      );
+    }
+  }, [showSystemNotification, showToast]);
 
   const testNotification = useCallback(async () => {
     if (window.Notification?.permission === 'default') {
@@ -399,7 +441,9 @@ export function AdminPortal() {
               }}
               onSelectReservation={openReservationDetail}
               notificationPermission={notificationPermission}
-              onEnableNotifications={enableNotifications}
+              backgroundPushStatus={backgroundPushStatus}
+              backgroundPushError={backgroundPushError}
+              onEnableNotifications={enableBackgroundNotifications}
             />
           </motion.div>
         )}

@@ -22,6 +22,8 @@ export function DashboardTab({
   onSelectReservation,
   onFilterStatus,
   notificationPermission,
+  backgroundPushStatus,
+  backgroundPushError,
   onEnableNotifications,
 }) {
   const { metrics, reservations, todayAssignments } = useSalon();
@@ -53,6 +55,8 @@ export function DashboardTab({
     ((window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) ||
       navigator.standalone === true);
   const showInstallInstructions = isAppleMobile && !isStandalone;
+  const needsNotificationSetup =
+    notificationPermission !== 'granted' || backgroundPushStatus !== 'enabled';
 
   const metricCards = [
     {
@@ -84,7 +88,7 @@ export function DashboardTab({
   return (
     <div className="relative mx-auto w-full max-w-[1400px] px-5 pt-4 pb-8 sm:px-7 lg:px-10 lg:pt-8">
       <div className="relative z-10">
-        {notificationPermission !== 'granted' && !permissionBannerDismissed && (
+        {needsNotificationSetup && !permissionBannerDismissed && (
           <div className="mb-4 flex items-start gap-3 rounded-2xl border border-[#F0B8CA] bg-white/95 p-3.5 shadow-sm sm:items-center">
             <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#FCE4EC] text-[#882D49]">
               <BellRing className="h-4 w-4" />
@@ -96,7 +100,13 @@ export function DashboardTab({
                   ? 'Notifikasi sistem tidak didukung browser ini. Gunakan browser modern atau aplikasi PWA yang terpasang.'
                   : notificationPermission === 'denied'
                     ? 'Izin notifikasi diblokir. Ubah izin situs melalui pengaturan browser untuk menerima peringatan booking.'
-                    : 'Aktifkan notifikasi browser agar tetap mendapat peringatan saat tab diminimalkan.'}
+                    : backgroundPushError
+                      ? `Notifikasi latar belakang belum aktif: ${backgroundPushError}`
+                      : notificationPermission !== 'granted'
+                        ? 'Aktifkan notifikasi latar belakang agar tetap mendapat peringatan booking saat browser ditutup.'
+                        : backgroundPushStatus === 'checking'
+                          ? 'Memeriksa status notifikasi latar belakang...'
+                          : 'Notifikasi browser aktif, tetapi perangkat ini belum terdaftar untuk menerima push saat browser ditutup.'}
             </p>
             {!showInstallInstructions &&
               notificationPermission !== 'unsupported' &&
@@ -104,9 +114,17 @@ export function DashboardTab({
                 <button
                   type="button"
                   onClick={onEnableNotifications}
-                  className="shrink-0 rounded-xl bg-[#882D49] px-3 py-2 text-[11px] font-bold text-white transition-colors hover:bg-[#6E223B]"
+                  disabled={
+                    backgroundPushStatus === 'checking' ||
+                    backgroundPushStatus === 'saving'
+                  }
+                  className="shrink-0 rounded-xl bg-[#882D49] px-3 py-2 text-[11px] font-bold text-white transition-colors hover:bg-[#6E223B] disabled:cursor-wait disabled:opacity-60"
                 >
-                  Aktifkan Notifikasi Real-Time
+                  {backgroundPushStatus === 'saving'
+                    ? 'Mengaktifkan...'
+                    : backgroundPushStatus === 'error'
+                      ? 'Coba Lagi'
+                      : 'Aktifkan Notifikasi Latar Belakang'}
                 </button>
               )}
             <button

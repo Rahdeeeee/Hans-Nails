@@ -2,10 +2,10 @@ import { getTodayISO, getTomorrowISO } from '../utils/formatters';
 import { ADMIN_WHATSAPP_NUMBER } from '../config/constants';
 
 export const ASSET_IMAGES = {
-  eyelashHero: '/images/eyelash-open.png',
-  eyelashCard: '/images/eyelash-open.png',
-  nailsCard: '/images/nails-art.png',
-  salonInterior: '/images/salon-interior.png',
+  eyelashHero: '/images/Logo-transparent.webp',
+  eyelashCard: '/images/eyelash-open.webp',
+  nailsCard: '/images/nails-art.webp',
+  salonInterior: '/images/salon-interior.webp',
 };
 
 export const INITIAL_TREATMENTS = [

@@ -364,13 +364,13 @@ on conflict (id) do nothing;
 
 insert into public.treatments (category, name, price, duration_label, duration_minutes, retention, description, image_url, is_active)
 select * from (values
-  ('Eyelash', 'Classic Eyelash', 150000, '± 1,5 jam', 90, '± 3 - 4 minggu', 'Satu helai ekstensi per bulu mata asli untuk tampilan natural elegan.', '/images/eyelash-open.png', true),
-  ('Eyelash', 'Volume Eyelash', 200000, '± 1,5 jam', 90, '± 3 - 4 minggu', 'Teknik fan lembut yang memberikan efek penuh, fluffy, dan glamor.', '/images/eyelash-open.png', true),
-  ('Eyelash', 'Hybrid Eyelash', 180000, '± 1,5 jam', 90, '± 3 - 4 minggu', 'Perpaduan Classic dan Volume untuk dimensi wispy yang memikat.', '/images/eyelash-open.png', true),
-  ('Nails', 'Nails Polish', 70000, '± 2 jam', 120, '± 3 - 4 minggu', 'Perawatan kuku rapi dengan warna kuteks pilihan yang bersih dan berkilau.', '/images/nails-art.png', true),
-  ('Nails', 'Nails Gel', 120000, '± 2 jam', 120, '± 3 - 4 minggu', 'Pewarnaan gel tahan lama dengan kilau kaca lembut anti mudah terkelupas.', '/images/nails-art.png', true),
-  ('Nails', 'Nails Art', 150000, '± 2 jam', 120, '± 3 - 4 minggu', 'Desain custom nail art estetis dengan detail mutiara, pita, atau ombre.', '/images/nails-art.png', true),
-  ('Nails', 'Gel Extension', 200000, '± 2 jam', 120, '± 3 - 4 minggu', 'Ekstensi kuku gel ringan dengan bentuk almond, oval, atau ballerina.', '/images/nails-art.png', true)
+  ('Eyelash', 'Classic Eyelash', 150000, '± 1,5 jam', 90, '± 3 - 4 minggu', 'Satu helai ekstensi per bulu mata asli untuk tampilan natural elegan.', '/images/eyelash-open.webp', true),
+  ('Eyelash', 'Volume Eyelash', 200000, '± 1,5 jam', 90, '± 3 - 4 minggu', 'Teknik fan lembut yang memberikan efek penuh, fluffy, dan glamor.', '/images/eyelash-open.webp', true),
+  ('Eyelash', 'Hybrid Eyelash', 180000, '± 1,5 jam', 90, '± 3 - 4 minggu', 'Perpaduan Classic dan Volume untuk dimensi wispy yang memikat.', '/images/eyelash-open.webp', true),
+  ('Nails', 'Nails Polish', 70000, '± 2 jam', 120, '± 3 - 4 minggu', 'Perawatan kuku rapi dengan warna kuteks pilihan yang bersih dan berkilau.', '/images/nails-art.webp', true),
+  ('Nails', 'Nails Gel', 120000, '± 2 jam', 120, '± 3 - 4 minggu', 'Pewarnaan gel tahan lama dengan kilau kaca lembut anti mudah terkelupas.', '/images/nails-art.webp', true),
+  ('Nails', 'Nails Art', 150000, '± 2 jam', 120, '± 3 - 4 minggu', 'Desain custom nail art estetis dengan detail mutiara, pita, atau ombre.', '/images/nails-art.webp', true),
+  ('Nails', 'Gel Extension', 200000, '± 2 jam', 120, '± 3 - 4 minggu', 'Ekstensi kuku gel ringan dengan bentuk almond, oval, atau ballerina.', '/images/nails-art.webp', true)
 ) as v(category, name, price, duration_label, duration_minutes, retention, description, image_url, is_active)
 where not exists (select 1 from public.treatments);
 

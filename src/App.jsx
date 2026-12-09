@@ -1,7 +1,7 @@
 import React from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
-import { CheckCircle2, Info, Instagram, Loader2, MessageCircle } from 'lucide-react';
+import { CheckCircle2, Info, Instagram, Loader2, MessageCircle, Phone } from 'lucide-react';
 import { SalonProvider, useSalon } from './context/SalonContext';
 import { ADMIN_WHATSAPP_NUMBER } from './config/constants';
 import {
@@ -69,6 +69,15 @@ function AdminLoginRoute() {
   return <AdminLoginPage />;
 }
 
+function WhatsAppIcon() {
+  return (
+    <span className="relative inline-flex h-6 w-6 items-center justify-center" aria-hidden="true">
+      <MessageCircle className="absolute inset-0 h-6 w-6" />
+      <Phone className="absolute h-2.5 w-2.5" strokeWidth={2.8} />
+    </span>
+  );
+}
+
 function AppRoutes() {
   const location = useLocation();
 
@@ -117,7 +126,7 @@ function AppRoutes() {
           title="Hubungi Hans Lash & Nails melalui WhatsApp"
           className="fixed bottom-5 right-4 z-40 inline-flex h-12 w-12 items-center justify-center rounded-full bg-[#25D366] text-white shadow-lg transition-transform hover:scale-105 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#128C7E] sm:right-6 sm:w-auto sm:gap-2 sm:px-4"
         >
-          <MessageCircle className="h-5 w-5" />
+          <WhatsAppIcon />
           <span className="sr-only sm:not-sr-only sm:text-sm sm:font-semibold">
             Chat WhatsApp
           </span>

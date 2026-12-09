@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
 import { ArrowRight, BadgeCheck, Clock3, Heart, Sparkles } from 'lucide-react';
-import { BrandLogo } from '../common/BrandLogo';
 import { AssetImage } from '../common/AssetImage';
 import { useSalon } from '../../context/SalonContext';
 import { ASSET_IMAGES } from '../../data/initialData';
@@ -21,7 +20,7 @@ export function HomePage({ onSelectCategory, onCheckLastBooking }) {
       name: 'Eyelash',
       description: 'Enhance your eyes with elegance',
       image: ASSET_IMAGES.eyelashCard,
-      fallbackType: 'eyelash',
+      fallbackType: 'avatar',
     },
     {
       name: 'Nails',
@@ -46,9 +45,8 @@ export function HomePage({ onSelectCategory, onCheckLastBooking }) {
           initial={reduceMotion ? false : { opacity: 0, y: -8 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.35 }}
-          className="mb-5 flex items-center justify-between gap-3"
+          className="mb-5 flex items-center justify-end gap-3"
         >
-          <BrandLogo align="left" size="md" />
           <span className="rounded-full border border-[#F4D0DC] bg-[#FFF8FA] px-3 py-1.5 text-[11px] font-semibold tracking-wide text-[#882D49]">
             Beauty Studio
           </span>
@@ -83,11 +81,10 @@ export function HomePage({ onSelectCategory, onCheckLastBooking }) {
               transition={{ duration: 0.8, ease: 'easeOut' }}
               className="aspect-[4/3] overflow-hidden bg-[#FFF8FA] md:aspect-[16/9] lg:aspect-auto lg:min-h-[360px]"
             >
-              <AssetImage
+              <img
                 src={ASSET_IMAGES.eyelashHero}
-                alt="Perawatan eyelash Hans Lash & Nails"
-                fallbackType="eyelash-hero"
-                wrapperClassName="h-full w-full"
+                alt="Hans Lash & Nails"
+                className="h-full w-full object-contain p-6 sm:p-8 lg:p-10"
               />
             </motion.div>
             <div className="flex flex-col gap-3.5 p-4 sm:p-6 lg:justify-center lg:p-8">

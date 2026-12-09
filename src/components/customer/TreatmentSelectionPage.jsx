@@ -77,7 +77,7 @@ export function TreatmentSelectionPage({ category, initialSelectedId, onBack, on
             <AssetImage
               src={bannerImage}
               alt={category}
-              fallbackType={isNails ? 'nails' : 'eyelash'}
+              fallbackType={isNails ? 'nails' : 'avatar'}
               wrapperClassName="w-full h-full"
             />
           </div>

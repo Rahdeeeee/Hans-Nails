@@ -20,6 +20,11 @@ import { computeEndTime } from '../utils/formatters';
 const SalonContext = createContext(null);
 
 function mapTreatmentFromDb(row) {
+  const imageUrl = row.image_url?.replace(
+    /\/images\/eyelash-open\.(?:webp|png)$/i,
+    ASSET_IMAGES.eyelashCard
+  );
+
   return {
     id: row.id,
     category: row.category,
@@ -29,9 +34,7 @@ function mapTreatmentFromDb(row) {
     durationMinutes: Number(row.duration_minutes) || 90,
     retention: row.retention || '± 3 - 4 minggu',
     description: row.description || '',
-    image:
-      row.image_url ||
-      (row.category === 'Nails' ? ASSET_IMAGES.nailsCard : ASSET_IMAGES.eyelashCard),
+    image: imageUrl || (row.category === 'Nails' ? ASSET_IMAGES.nailsCard : ASSET_IMAGES.eyelashCard),
     active: row.is_active !== false,
   };
 }
@@ -116,6 +119,52 @@ function mapPublicSettingsFromDb(row) {
     promoText: settings?.promo_text || INITIAL_ADMIN_PROFILE.promoText,
     isPromoActive: settings?.is_promo_active !== false,
   };
+}
+
+async function convertImageToWebp(file) {
+  const sourceUrl = URL.createObjectURL(file);
+  const image = new Image();
+
+  try {
+    await new Promise((resolve, reject) => {
+      image.onload = resolve;
+      image.onerror = () => reject(new Error('Gambar desain tidak dapat dibaca.'));
+      image.src = sourceUrl;
+    });
+
+    const canvas = document.createElement('canvas');
+    canvas.width = image.naturalWidth;
+    canvas.height = image.naturalHeight;
+    if (!canvas.width || !canvas.height) {
+      throw new Error('Ukuran gambar desain tidak valid.');
+    }
+
+    const context = canvas.getContext('2d');
+    if (!context) throw new Error('Browser tidak dapat memproses gambar desain.');
+    context.drawImage(image, 0, 0);
+
+    const webpBlob = await new Promise((resolve, reject) => {
+      canvas.toBlob(
+        (blob) => {
+          if (!blob || blob.type !== 'image/webp') {
+            reject(new Error('Browser tidak mendukung konversi gambar ke WebP.'));
+            return;
+          }
+          resolve(blob);
+        },
+        'image/webp',
+        0.85
+      );
+    });
+
+    const baseName = file.name.replace(/\.[^.]+$/, '') || 'design';
+    return new File([webpBlob], `${baseName}.webp`, {
+      type: 'image/webp',
+      lastModified: file.lastModified,
+    });
+  } finally {
+    URL.revokeObjectURL(sourceUrl);
+  }
 }
 
 function mapNotificationFromDb(row) {
@@ -606,25 +655,26 @@ export function SalonProvider({ children }) {
   );
 
   // Upload design reference image to Supabase Storage bucket `booking-designs`
-  const uploadDesignImage = useCallback(async (file) => {
+  const uploadDesignImage = useCallback(async (file, convertToWebp = false) => {
     if (!file) return null;
     if (!isSupabaseConfigured || !supabase) {
       throw new Error('Supabase belum dikonfigurasi.');
     }
 
-    const ext =
-      file.type === 'image/png'
-        ? 'png'
-        : file.type === 'image/jpeg' || file.type === 'image/jpg'
-          ? 'jpg'
-          : null;
-    if (!ext) throw new Error('Format gambar harus JPG, JPEG, atau PNG.');
+    const uploadFile = convertToWebp ? await convertImageToWebp(file) : file;
+    const ext = {
+      'image/webp': 'webp',
+      'image/png': 'png',
+      'image/jpeg': 'jpg',
+      'image/jpg': 'jpg',
+    }[uploadFile.type];
+    if (!ext) throw new Error('Format gambar harus JPG, JPEG, PNG, atau WebP.');
 
     const filePath = `references/${crypto.randomUUID()}.${ext}`;
 
     const { error: uploadError } = await supabase.storage
       .from('booking-designs')
-      .upload(filePath, file, {
+      .upload(filePath, uploadFile, {
         cacheControl: '3600',
         upsert: false,
       });
@@ -651,7 +701,7 @@ export function SalonProvider({ children }) {
 
       let designImageUrl = payload.designImageUrl || null;
       if (payload.designFile) {
-        designImageUrl = await uploadDesignImage(payload.designFile);
+        designImageUrl = await uploadDesignImage(payload.designFile, true);
       }
 
       const treatmentIds = Array.isArray(payload.treatmentIds)

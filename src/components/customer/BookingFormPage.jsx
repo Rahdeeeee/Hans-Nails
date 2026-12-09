@@ -169,7 +169,7 @@ export function BookingFormPage({ treatment, onBack, onSuccess }) {
     try {
       const created = await createReservation({
         customerName: customerName.trim(),
-        phone: phone.trim() || '081234567890',
+        phone: phone.trim(),
         category: treatment.category,
         treatmentId: treatment.id,
         treatmentName: treatment.name,
@@ -304,7 +304,7 @@ export function BookingFormPage({ treatment, onBack, onSuccess }) {
             type="tel"
             value={phone}
             onChange={(e) => setPhone(e.target.value)}
-            placeholder="Contoh: 081234567890"
+            placeholder="Contoh: 08xxxxxxxxxx"
             className="w-full rounded-xl border border-[#F4D0DC] bg-white px-3.5 py-2.5 text-[13.5px] text-[#22191B] placeholder:text-[#9C8D8F] transition-all focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#C85A7C]/40 tactile-pill"
           />
         </div>

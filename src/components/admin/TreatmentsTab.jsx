@@ -124,7 +124,7 @@ function WalkInBookingView({ onBack }) {
     try {
       const created = await createReservation({
         customerName: customerName.trim(),
-        phone: phone.trim() || '081234567890',
+        phone: phone.trim(),
         category,
         treatmentId: activeTreatment.id,
         treatmentName: activeTreatment.name,
@@ -259,7 +259,7 @@ function WalkInBookingView({ onBack }) {
             type="tel"
             value={phone}
             onChange={(e) => setPhone(e.target.value)}
-            placeholder="081234567890"
+            placeholder="08xxxxxxxxxx"
             className="w-full rounded-xl bg-[#FCE9F0] border border-[#F3C6D3] px-3.5 py-2.5 text-[13px] text-[#2D1820]"
           />
         </div>

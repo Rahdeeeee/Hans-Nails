@@ -1,4 +1,5 @@
 import { getTodayISO, getTomorrowISO } from '../utils/formatters';
+import { ADMIN_WHATSAPP_NUMBER } from '../config/constants';
 
 export const ASSET_IMAGES = {
   eyelashHero: '/images/eyelash-open.png',
@@ -250,7 +251,7 @@ export function buildInitialReservations() {
     {
       id: 'RVS-056',
       customerName: 'Putu Sari',
-      phone: '081234567890',
+      phone: '081234567891',
       category: 'Eyelash',
       treatmentName: 'Classic Eyelash',
       basePrice: 150000,
@@ -398,7 +399,7 @@ export function buildInitialReservations() {
 export const INITIAL_ADMIN_PROFILE = {
   fullName: 'Admin Hans Lash & Nails',
   email: 'admin@hanslashnails.com',
-  whatsapp: '081234567890',
+  whatsapp: ADMIN_WHATSAPP_NUMBER,
   salonName: 'Hans Lash & Nails',
   salonTagline: 'A cozy beauty salon dedicated to bringing out your natural beauty',
   promoText: 'Get 10% OFF for your first booking!',

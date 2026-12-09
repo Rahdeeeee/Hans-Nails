@@ -8,6 +8,7 @@ import React, {
   useState,
 } from 'react';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
+import { ADMIN_WHATSAPP_NUMBER } from '../config/constants';
 import {
   ASSET_IMAGES,
   INITIAL_ADMIN_PROFILE,
@@ -39,7 +40,7 @@ function mapBookingFromDb(row) {
     id: row.id,
     bookingCode: row.booking_code,
     customerName: row.customer_name,
-    phone: row.customer_phone || '081234567890',
+    phone: row.customer_phone || '',
     category: row.category,
     treatmentId: row.treatment_id || null,
     treatmentName: row.treatment_name,
@@ -97,7 +98,7 @@ function mapSettingsFromDb(row) {
   return {
     fullName: row.admin_full_name || INITIAL_ADMIN_PROFILE.fullName,
     email: row.admin_email || INITIAL_ADMIN_PROFILE.email,
-    whatsapp: row.admin_whatsapp || INITIAL_ADMIN_PROFILE.whatsapp,
+    whatsapp: row.admin_whatsapp || ADMIN_WHATSAPP_NUMBER,
     salonName: row.salon_name || INITIAL_ADMIN_PROFILE.salonName,
     salonTagline: row.salon_tagline || INITIAL_ADMIN_PROFILE.salonTagline,
     promoText: row.promo_text || INITIAL_ADMIN_PROFILE.promoText,
@@ -620,7 +621,7 @@ export function SalonProvider({ children }) {
       const insertPayload = {
         booking_code: bookingCode,
         customer_name: payload.customerName.trim(),
-        customer_phone: payload.phone ? payload.phone.trim() : '081234567890',
+        customer_phone: payload.phone ? payload.phone.trim() : '',
         category: payload.category,
         treatment_id: payload.treatmentId || null,
         treatment_name: payload.treatmentName,

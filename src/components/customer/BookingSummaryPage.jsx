@@ -11,17 +11,14 @@ import {
   Wallet,
 } from 'lucide-react';
 import { SilkBottomWave } from '../common/SilkWaves';
-import { useSalon } from '../../context/SalonContext';
+import { ADMIN_WHATSAPP_NUMBER } from '../../config/constants';
 import {
   formatIndonesianDateFull,
   formatRupiah,
   formatTimeRange,
-  normalizeWhatsAppNumber,
 } from '../../utils/formatters';
 
 export function BookingSummaryPage({ booking, onBackHome }) {
-  const { adminProfile } = useSalon();
-
   if (!booking) return null;
 
   const formattedDate = formatIndonesianDateFull(booking.date);
@@ -30,7 +27,6 @@ export function BookingSummaryPage({ booking, onBackHome }) {
     ? booking.customPriceLabel
     : formatRupiah(booking.basePrice);
 
-  const waNumber = normalizeWhatsAppNumber(adminProfile?.whatsapp || '081234567890');
   const waMessage = [
     `Halo Admin Hans Lash & Nails, saya ingin konfirmasi booking:`,
     `- ID Booking: ${booking.bookingCode}`,
@@ -45,7 +41,7 @@ export function BookingSummaryPage({ booking, onBackHome }) {
     .filter(Boolean)
     .join('\n');
 
-  const waHref = `https://wa.me/${waNumber}?text=${encodeURIComponent(waMessage)}`;
+  const waHref = `https://wa.me/${ADMIN_WHATSAPP_NUMBER}?text=${encodeURIComponent(waMessage)}`;
 
   return (
     <div className="relative min-h-screen pb-14 bg-[#FDF2F5] flex flex-col">

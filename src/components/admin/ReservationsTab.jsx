@@ -136,7 +136,7 @@ function ReservationDetailView({ reservation, onEdit, onBack }) {
             </p>
             <p className="mt-0.5 text-[12.5px] text-[#5C3A45] flex items-center gap-1.5">
               <Phone className="w-3.5 h-3.5 text-[#882D49]" />
-              <span>{reservation.phone || '081234567890'}</span>
+              <span>{reservation.phone || '-'}</span>
             </p>
           </div>
         </div>
@@ -541,7 +541,7 @@ function ReservationEditView({ reservation, onDone }) {
           </p>
           <p className="text-[12px] text-[#5C3A45] flex items-center gap-1">
             <Phone className="w-3.5 h-3.5 text-[#882D49]" />
-            <span>{reservation.phone || '081234567890'}</span>
+            <span>{reservation.phone || '-'}</span>
           </p>
         </div>
       </div>

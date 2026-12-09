@@ -15,6 +15,7 @@ import {
   UserCog,
 } from 'lucide-react';
 import { useSalon } from '../../context/SalonContext';
+import { ADMIN_WHATSAPP_NUMBER } from '../../config/constants';
 import { supabase } from '../../lib/supabase';
 import { ClosedDatesManager } from './ClosedDatesManager';
 
@@ -29,7 +30,7 @@ function AdminProfileView({ onSaved }) {
     updateAdminProfile({
       fullName: fullName.trim() || 'Admin Hans Lash & Nails',
       email: email.trim() || 'admin@hanslashnails.com',
-      whatsapp: whatsapp.trim() || '081234567890',
+      whatsapp: whatsapp.trim() || ADMIN_WHATSAPP_NUMBER,
     });
     if (onSaved) onSaved();
   };

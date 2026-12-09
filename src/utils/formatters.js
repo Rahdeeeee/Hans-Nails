@@ -132,10 +132,3 @@ export function formatTimeRange(startTime, durationMinutes = 90) {
   const end = computeEndTime(startTime, durationMinutes);
   return `${startTime} - ${end}`;
 }
-
-export function normalizeWhatsAppNumber(raw) {
-  const digits = String(raw || '081234567890').replace(/\D/g, '');
-  if (digits.startsWith('0')) return '62' + digits.slice(1);
-  if (digits.startsWith('62')) return digits;
-  return '62' + digits;
-}

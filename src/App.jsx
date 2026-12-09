@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { CheckCircle2, Info, Loader2, MessageCircle } from 'lucide-react';
 import { SalonProvider, useSalon } from './context/SalonContext';
+import { ADMIN_WHATSAPP_NUMBER } from './config/constants';
 import {
   CustomerBookingRoute,
   CustomerBookingStatusRoute,
@@ -94,7 +95,7 @@ function AppRoutes() {
       </Routes>
       {!location.pathname.startsWith('/admin') && (
         <a
-          href="https://wa.me/6285869617996"
+          href={`https://wa.me/${ADMIN_WHATSAPP_NUMBER}`}
           target="_blank"
           rel="noopener noreferrer"
           aria-label="Hubungi Hans Lash & Nails melalui WhatsApp"

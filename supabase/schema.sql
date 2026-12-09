@@ -27,7 +27,7 @@ create table if not exists public.salon_settings (
   is_promo_active boolean not null default true,
   admin_full_name text not null default 'Admin Hans Lash & Nails',
   admin_email text not null default 'admin@hanslashnails.com',
-  admin_whatsapp text not null default '081234567890',
+  admin_whatsapp text not null default '6285869617996',
   auto_confirm_walk_in boolean not null default true,
   updated_at timestamptz not null default now()
 );
@@ -37,7 +37,7 @@ create table if not exists public.bookings (
   id uuid primary key default gen_random_uuid(),
   booking_code text unique not null,
   customer_name text not null,
-  customer_phone text not null default '081234567890',
+  customer_phone text not null default '',
   category text not null check (category in ('Eyelash', 'Nails')),
   treatment_id uuid references public.treatments(id) on delete set null,
   treatment_name text not null,
@@ -359,7 +359,7 @@ create policy "Public upload booking designs"
 
 -- 12. Initial Seed Data
 insert into public.salon_settings (id, salon_name, salon_tagline, promo_text, is_promo_active, admin_full_name, admin_email, admin_whatsapp, auto_confirm_walk_in)
-values (1, 'Hans Lash & Nails', 'A cozy beauty salon dedicated to bringing out your natural beauty', 'Get 10% OFF for your first booking!', true, 'Admin Hans Lash & Nails', 'admin@hanslashnails.com', '081234567890', true)
+values (1, 'Hans Lash & Nails', 'A cozy beauty salon dedicated to bringing out your natural beauty', 'Get 10% OFF for your first booking!', true, 'Admin Hans Lash & Nails', 'admin@hanslashnails.com', '6285869617996', true)
 on conflict (id) do nothing;
 
 insert into public.treatments (category, name, price, duration_label, duration_minutes, retention, description, image_url, is_active)
@@ -385,7 +385,7 @@ where not exists (select 1 from public.staff);
 
 insert into public.bookings (booking_code, customer_name, customer_phone, category, treatment_name, base_price, final_price, custom_price_label, booking_date, start_time, duration_minutes, duration_label, status, notes, booking_source)
 select * from (values
-  ('RVS-056', 'Putu Sari', '081234567890', 'Eyelash', 'Classic Eyelash', 150000, null, 'Menyesuaikan request design', current_date, '09.30', 90, '1,5 jam', 'Menunggu', 'Request natural cat-eye wispy curl.', 'online'),
+  ('RVS-056', 'Putu Sari', '081234567891', 'Eyelash', 'Classic Eyelash', 150000, null, 'Menyesuaikan request design', current_date, '09.30', 90, '1,5 jam', 'Menunggu', 'Request natural cat-eye wispy curl.', 'online'),
   ('RVS-055', 'Ayu Lestari', '081298765432', 'Nails', 'Nails Art, Nails Gel', 270000, 270000, null, current_date, '10.00', 120, '2 jam', 'Dikonfirmasi', 'Soft blush pink ombre dengan aksen pita kecil.', 'online'),
   ('RVS-054', 'Dewa Intan', '081345678901', 'Eyelash', 'Volume Eyelash', 200000, 200000, null, current_date, '14.00', 90, '1,5 jam', 'Dikonfirmasi', '', 'online'),
   ('RVS-053', 'Rania', '081567890123', 'Eyelash', 'Classic Eyelash', 150000, 150000, null, current_date, '21.30', 90, '1,5 jam', 'Dikonfirmasi', '', 'walk-in')

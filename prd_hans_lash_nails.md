@@ -137,7 +137,7 @@
 
 ### 4.5. Menu Lainnya & Profil Admin (`Tab 5: Lainnya`)
 * **Menu Tambahan (`Lainnya`):** Daftar navigasi menuju **Profil Admin**, **Ubah Password**, **Pengaturan**, **Tentang Aplikasi**, dan tombol **LogOut**.
-* **Profil Admin (`Profil Admin`):** Form pengelolaan akun admin meliputi avatar, **Nama Lengkap** (*Admin Hans Lash & Nails*), **Email** (*admin@hanslashnails.com*), **Nomor WhatsApp** (*081234567890*), dan tombol **"Simpan Perubahan"**.
+* **Profil Admin (`Profil Admin`):** Form pengelolaan akun admin meliputi avatar, **Nama Lengkap** (*Admin Hans Lash & Nails*), **Email** (*admin@hanslashnails.com*), **Nomor WhatsApp** (*6285869617996*), dan tombol **"Simpan Perubahan"**.
 
 ---
 
@@ -208,7 +208,7 @@ Act as a Senior Frontend Engineer and UI/UX Designer. Build a complete, producti
 4. **Ringkasan Booking (Summary Page):**
    - Calendar check icon + *"Booking Berhasil Dibuat !"* + *"Berikut ringkasan booking kamu :"*.
    - Summary Card: Treatment, Harga (shows base price or *"Menyesuaikan request design"* if design image/notes are provided), Tanggal (formatted in Indonesian, e.g., `Selasa, 18 November 2026`), Waktu (calculated start-end range, e.g., `09.30 - 11.00`), Estimasi (`1,5 jam`).
-   - Primary CTA: **"Konfirmasi via WhatsApp"** (opens `https://wa.me/6281234567890?text=...` with pre-filled Indonesian booking summary).
+   - Primary CTA: **"Konfirmasi via WhatsApp"** (opens `https://wa.me/6285869617996?text=...` with pre-filled Indonesian booking summary).
    - Secondary CTA: **"Kembali ke Beranda"**.
 
 #### B. ADMIN PORTAL (`/admin`)
@@ -222,7 +222,7 @@ Features a sticky **Top App Bar** (Back button, *Hans Lash & Nails* logo, Notifi
 2. **Tab 2: Reservasi (Booking Management):**
    - Search input (`Cari nama pelanggan atau ID......`) + Filter pills (`Pilih tanggal`, `Semua Status`).
    - Interactive list of reservation cards (`RVS-056`, `RVS-055`, etc.) with status pills and chevron `>`.
-   - **Detail Pelanggan View**: Shows customer avatar, name, phone (`081234567890`), booking details card, **"Edit"** button (opens inline/screen editor for treatment, price, date, time with **"Simpan"** button), and green **"Konfirmasi"** button (updates status to `Dikonfirmasi` with toast feedback).
+   - **Detail Pelanggan View**: Shows customer avatar, name, phone (`08xxxxxxxxxx`), booking details card, **"Edit"** button (opens inline/screen editor for treatment, price, date, time with **"Simpan"** button), and green **"Konfirmasi"** button (updates status to `Dikonfirmasi` with toast feedback).
 3. **Tab 3: Treatment (Catalog & Walk-In Booking):**
    - **"+ Booking"** button at top right -> opens **Admin Walk-In Booking Form** where admin can book on behalf of walk-in customers and visually see occupied time slots highlighted in vibrant pink (`#E9407A`).
    - Category Filter Tabs: **`Eyelash (3)`** and **`Nails (4)`**.
@@ -233,7 +233,7 @@ Features a sticky **Top App Bar** (Back button, *Hans Lash & Nails* logo, Notifi
    - **Jadwal Staff Sub-page**: Toggle tabs (**`Jadwal Kerja`** vs **`Hari Libur`**), dropdown filters (`Pilih staff`, `Pilih Tanggal`), **"+ Tambah Jadwal"** button, and shift cards showing staff name, date, shift hours (`08.00 - 17.30`), `Aktif` badge, Edit & Delete icons.
 5. **Tab 5: Lainnya (Settings & Profile):**
    - Menu list: **Profil Admin**, **Ubah Password**, **Pengaturan**, **Tentang Aplikasi**, and **LogOut** button (switches back to Customer Portal).
-   - **Profil Admin Sub-page**: Avatar, editable inputs for *Nama Lengkap* (`Admin Hans Lash & Nails`), *Email* (`admin@hanslashnails.com`), *Nomor WhatsApp* (`081234567890`), and **"Simpan Perubahan"** button.
+   - **Profil Admin Sub-page**: Avatar, editable inputs for *Nama Lengkap* (`Admin Hans Lash & Nails`), *Email* (`admin@hanslashnails.com`), *Nomor WhatsApp* (`6285869617996`), and **"Simpan Perubahan"** button.
 
 ### 4. INTERACTIVITY & CODE QUALITY REQUIREMENTS
 - Use **Framer Motion** (`AnimatePresence`, smooth page/tab slide transitions, tap scales) for a native mobile app feel.

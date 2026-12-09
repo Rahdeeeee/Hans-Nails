@@ -476,7 +476,7 @@ export function StaffTab({ mode, onChangeMode }) {
                 required
                 value={phone}
                 onChange={(e) => setPhone(e.target.value)}
-                placeholder="081234567890"
+                placeholder="08xxxxxxxxxx"
                 className="mt-1 w-full rounded-xl bg-white border border-[#F3C6D3] px-3 py-2 text-[13px]"
               />
             </div>

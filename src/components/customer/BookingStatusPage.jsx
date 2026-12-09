@@ -11,6 +11,7 @@ import {
   Wallet,
 } from 'lucide-react';
 import { CustomDatePicker } from '../common/CustomDatePicker';
+import { ADMIN_WHATSAPP_NUMBER } from '../../config/constants';
 import { useSalon } from '../../context/SalonContext';
 import { supabase, isSupabaseConfigured } from '../../lib/supabase';
 import {
@@ -19,7 +20,6 @@ import {
   formatTimeRange,
   getSlotsForCategory,
   getTodayISO,
-  normalizeWhatsAppNumber,
 } from '../../utils/formatters';
 
 function mapBooking(row) {
@@ -43,7 +43,7 @@ function mapBooking(row) {
 }
 
 export function BookingStatusPage({ bookingCode, onBackHome }) {
-  const { adminProfile, closedDates, fetchBookedSlotsForDate, rescheduleRejectedBooking } = useSalon();
+  const { closedDates, fetchBookedSlotsForDate, rescheduleRejectedBooking } = useSalon();
   const reduceMotion = useReducedMotion();
   const [booking, setBooking] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -188,7 +188,6 @@ export function BookingStatusPage({ bookingCode, onBackHome }) {
   const formattedTime = booking
     ? formatTimeRange(booking.startTime, booking.durationMinutes)
     : '';
-  const whatsappNumber = normalizeWhatsAppNumber(adminProfile?.whatsapp || '081234567890');
   const whatsappMessage = booking
     ? [
         `Halo Admin Hans Lash & Nails, saya ingin membahas booking ${booking.bookingCode}.`,
@@ -203,7 +202,7 @@ export function BookingStatusPage({ bookingCode, onBackHome }) {
             : 'Mohon diskusikan harga akhir sesuai request desain/catatan saya.',
       ].join('\n')
     : '';
-  const whatsappHref = `https://wa.me/${whatsappNumber}?text=${encodeURIComponent(whatsappMessage)}`;
+  const whatsappHref = `https://wa.me/${ADMIN_WHATSAPP_NUMBER}?text=${encodeURIComponent(whatsappMessage)}`;
 
   const handleRequestReschedule = async (event) => {
     event.preventDefault();
